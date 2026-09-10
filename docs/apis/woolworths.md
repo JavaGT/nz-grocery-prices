@@ -162,7 +162,11 @@ Products lacking `sku` or any usable price are skipped
   claims more, or a department ends at the page cap without a trustworthy
   total, the run is marked `incompleteCoverage`; exhausting the budget
   marks `budgetExhausted` — either flips `healthy: false` and the process
-  exits 1 (`:178-186`, `:192-201`, `:232`).
+  exits 1 (`:178-217`, `:222-244`, `:265`). Each trip site appends a
+  machine-readable reason (department, page, `totalItems`) to the summary's
+  `coverageReasons`, so the nightly forensics dump names the failing spot
+  without a re-crawl; a final product count below the expected floor adds a
+  `below-min-expected-products` reason. Healthy nights omit the field.
 - `assertNotLiveArchive` (`scripts/woolworths-breadth.js:25-34`) refuses to
   write breadth output to the live archive unless `--force-live`.
 
@@ -210,7 +214,7 @@ every grocery adapter:
 | Fulfilment store changes between pages | `Woolworths fulfilment store changed during collection` (`:227-230`); breadth variant `scripts/woolworths-breadth.js:103-111` |
 | Departments payload empty/malformed | `Woolworths departments response was empty or malformed` (`scripts/woolworths-breadth.js:80-93`) |
 | Products missing `sku` or price | silently skipped — mapper returns `undefined` (`src/adapters/woolworths.js:52-54`) |
-| Breadth budget exhausted / untrusted totals | no throw; summary `healthy: false` with `budgetExhausted` / `incompleteCoverage` flags, exit code 1 (`scripts/woolworths-breadth.js:160-165`, `:178-186`, `:232`) |
+| Breadth budget exhausted / untrusted totals | no throw; summary `healthy: false` with `budgetExhausted` / `incompleteCoverage` flags plus `coverageReasons` naming the department/page, exit code 1 (`scripts/woolworths-breadth.js:160-172`, `:184-211`, `:213-238`) |
 | Bad CLI args | `TypeError` from arg validation (`scripts/woolworths.js:51-56`; `scripts/woolworths-breadth.js:65-77`); breadth main catches everything and prints `{healthy: false, error}` JSON (`:234-237`) |
 
 ## 9. Pointers

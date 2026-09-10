@@ -115,11 +115,35 @@ describe('hot-path SELECT column audit', () => {
     };
     const db = recordingDb({
       row: productRow, rows: [offerRow],
-      allFor: { 'FROM deal_signals': [] },
+      allFor: { 'FROM deal_signals WHERE product_id': [] },
     });
     const handlers = createPublicHandlers({ getDb: db, appDb: undefined, auth: undefined, clock: () => NOW, startedAt: NOW });
     const res = await handlers.getProduct({ params: { productId: 'paknsave:milk' }, query: {}, clock: () => NOW });
     assert.equal(res.offers.length, 1);
+    assert.equal(res.offers[0].isOnSpecial, false);
+  });
+
+  it('isOnSpecial requires the offer context itself in deal_signals, not merely some signal for the product', async () => {
+    const offerRow = {
+      offer_key: 'k', context_id: 7, price_regular_cents: 599,
+      price_promo_cents: null, price_member_cents: null,
+      comparative: null, observed_at: NOW,
+      store_id: 'paknsave:001', store_name: 'Royal Oak', scope_kind: 'physical-store',
+      retailer_id: 'paknsave', retailer_name: "PAK'nSAVE",
+    };
+    const productRow = {
+      id: 'paknsave:milk', retailer_id: 'paknsave', name: 'Milk 1L', brand: 'Pams',
+      category: 'Dairy', image_url: null, size: '1L', source_id: null, gtin: null,
+      first_seen_at: NOW, updated_at: NOW,
+    };
+    const db = recordingDb({
+      row: productRow, rows: [offerRow],
+      allFor: { 'FROM deal_signals WHERE product_id': [{ context_id: 9 }] },
+    });
+    const handlers = createPublicHandlers({ getDb: db, appDb: undefined, auth: undefined, clock: () => NOW, startedAt: NOW });
+    const res = await handlers.getProduct({ params: { productId: 'paknsave:milk' }, query: {}, clock: () => NOW });
+    // Context 9 is signaled, context 7 is not: pins per-context matching
+    // (a product-level size>0 shortcut must fail here) — test-honesty review 1100.
     assert.equal(res.offers[0].isOnSpecial, false);
   });
 

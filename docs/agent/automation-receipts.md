@@ -14,6 +14,10 @@ artifacts/automation-receipts/<NZ-date>/<NZ-date>-<HHMM>-attempt-<n>-<job-tag>.m
 Example:
 `artifacts/automation-receipts/2026-09-11/2026-09-11-1010-attempt-1-nz-grocery-prices-1010.md`.
 
+A scheduled job whose own contract names a fixed path (e.g.
+`<repo>-<HHMM>.md`) writes that path instead; the `-attempt-<n>` suffix form
+is for recovery attempts of the same run.
+
 ## Shape
 
 The receipt starts with one JSON status line (`schema_version` 1), then a

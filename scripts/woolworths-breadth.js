@@ -135,6 +135,7 @@ export async function runCollection(options = {}) {
   let observationsRecorded = 0;
   let incompleteCoverage = false;
   let budgetExhausted = false;
+  const coverageReasons = [];
 
   const requestPage = async (parameters) => {
     if (requestsMade >= budget) return null;
@@ -161,6 +162,12 @@ export async function runCollection(options = {}) {
       if (!result) {
         budgetExhausted = true;
         incompleteCoverage = true;
+        coverageReasons.push({
+          department: department.label,
+          page,
+          reason: "budget-exhausted",
+          requestsMade,
+        });
         break departmentLoop;
       }
       const items = result.products?.items ?? [];
@@ -175,7 +182,15 @@ export async function runCollection(options = {}) {
 
       const totalItems = Number(result.products?.totalItems);
       const hasKnownTotal = Number.isFinite(totalItems) && totalItems >= 0;
-      if (items.length === 0 && totalItems > 0) incompleteCoverage = true;
+      if (items.length === 0 && totalItems > 0) {
+        incompleteCoverage = true;
+        coverageReasons.push({
+          department: department.label,
+          page,
+          totalItems,
+          reason: "empty-page-with-total",
+        });
+      }
       totalPages = hasKnownTotal && totalItems > 0
         ? Math.ceil(totalItems / size)
         : items.length === size
@@ -183,10 +198,24 @@ export async function runCollection(options = {}) {
           : page;
       if (page === maxPages && (!hasKnownTotal || totalItems > page * size)) {
         incompleteCoverage = true;
+        coverageReasons.push({
+          department: department.label,
+          page,
+          totalItems: hasKnownTotal ? totalItems : null,
+          reason: "page-cap-before-total",
+        });
       }
       page += 1;
     }
     log(`${department.label}: ${seen.size} unique products so far`);
+  }
+
+  if (seen.size < minExpectedProducts) {
+    coverageReasons.push({
+      reason: "below-min-expected-products",
+      uniqueProducts: seen.size,
+      minExpectedProducts,
+    });
   }
 
   return {
@@ -205,6 +234,7 @@ export async function runCollection(options = {}) {
     requestsMade,
     observationsRecorded,
     incompleteCoverage,
+    ...(coverageReasons.length > 0 ? { coverageReasons } : {}),
     ...(budgetExhausted ? { budgetExhausted: true } : {}),
   };
 }

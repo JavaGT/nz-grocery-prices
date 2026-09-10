@@ -65,6 +65,7 @@ describe("woolworths-breadth", () => {
     assert.equal(summary.uniqueProducts, 3);
     assert.equal(summary.pagesFetched, 2);
     assert.equal(summary.observationsRecorded, 7);
+    assert.equal(summary.coverageReasons, undefined);
     assert.equal(calls[0].sort, "PriceAsc");
     assert.equal((archive.match(/"type":"product"/g) ?? []).length, 3);
     assert.equal((archive.match(/"type":"offer"/g) ?? []).length, 3);
@@ -92,8 +93,70 @@ describe("woolworths-breadth", () => {
     });
     assert.equal(summary.healthy, false);
     assert.equal(summary.incompleteCoverage, true);
+    assert.deepEqual(summary.coverageReasons, [
+      {
+        department: "Fruit & Veg",
+        page: 1,
+        totalItems: null,
+        reason: "page-cap-before-total",
+      },
+    ]);
   });
 
+  it("records which page returned no items against a nonzero total", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "woolworths-breadth-"));
+    const client = {
+      async listDepartments() {
+        return [{ id: 1, label: "Pantry" }];
+      },
+      async listProducts() {
+        return result([], 5);
+      },
+    };
+    const summary = await runCollection({
+      client,
+      file: join(directory, "archive.jsonl"),
+      size: 1,
+      maxPages: 1,
+      budget: 10,
+      delayMs: 0,
+      sleep: async () => {},
+      minExpectedProducts: 0,
+    });
+    assert.equal(summary.healthy, false);
+    assert.deepEqual(summary.coverageReasons, [
+      { department: "Pantry", page: 1, totalItems: 5, reason: "empty-page-with-total" },
+      { department: "Pantry", page: 1, totalItems: 5, reason: "page-cap-before-total" },
+    ]);
+  });
+
+  it("names the shortfall when the catalogue lands below the expected floor", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "woolworths-breadth-"));
+    const client = {
+      async listDepartments() {
+        return [{ id: 1, label: "Pantry" }];
+      },
+      async listProducts() {
+        return result([product("one")], 1);
+      },
+    };
+    const summary = await runCollection({
+      client,
+      file: join(directory, "archive.jsonl"),
+      minExpectedProducts: 500,
+      delayMs: 0,
+      sleep: async () => {},
+    });
+    assert.equal(summary.healthy, false);
+    assert.equal(summary.incompleteCoverage, false);
+    assert.deepEqual(summary.coverageReasons, [
+      {
+        reason: "below-min-expected-products",
+        uniqueProducts: 1,
+        minExpectedProducts: 500,
+      },
+    ]);
+  });
   it("marks a run that exhausts its request budget as incomplete", async () => {
     const directory = await mkdtemp(join(tmpdir(), "woolworths-breadth-"));
     const client = {
@@ -113,5 +176,18 @@ describe("woolworths-breadth", () => {
     assert.equal(summary.healthy, false);
     assert.equal(summary.budgetExhausted, true);
     assert.equal(summary.incompleteCoverage, true);
+    assert.deepEqual(summary.coverageReasons, [
+      {
+        department: "Fruit & Veg",
+        page: 1,
+        reason: "budget-exhausted",
+        requestsMade: 1,
+      },
+      {
+        reason: "below-min-expected-products",
+        uniqueProducts: 0,
+        minExpectedProducts: 1,
+      },
+    ]);
   });
 });

@@ -51,6 +51,7 @@ scripts/               collectors + build-db + matching-cli + migrate-v1-archive
 retailers/             500-retailer scraper campaign (README.md = manifest; _lib/ = shared families)
 docs/apis/             upstream API docs for every scraper surface (index: docs/apis/README.md)
 test/                  mirrors src/ structure (see verification.md)
+artifacts/             committed automation receipts (see docs/agent/automation-receipts.md)
 data/                  gitignored: prices.jsonl, prices.db, app.db, collection-health.jsonl
 ```
 

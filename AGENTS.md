@@ -26,6 +26,9 @@ dependencies, `node:test`. **Node 26.3.1+** for the app server / SQLite; Node
 6. **Maintain**: if you changed commands, structure, ownership, env vars, or
    verification paths, update the relevant `docs/agent/*` file in the same
    change (see `docs/agent/maintenance.md`).
+7. **Unattended runs write receipts**: if this is a scheduled/automation run,
+   record one receipt per `docs/agent/automation-receipts.md` before
+   finishing (path, JSON status line, run_id/attempt derivation).
 
 ## Hard rules (load-bearing — violating these is a bug)
 

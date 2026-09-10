@@ -471,6 +471,7 @@ Search products.
 #### `GET /api/products/:productId` [MUST-03]
 Product detail with all known offers across stores.
 - Response: `{ product: {...}, offers: [{ priceContext, cents, isOnSpecial, lastSeenAt, historyUrl }], matches: [...]}`
+- `isOnSpecial` is true exactly when the offer's context has a row in the materialized `deal_signals` table — the same truth `/api/deals` serves (#56).
 - MUST handle single-offer state: show single offer, no comparison table [MUST-03a]
 - MUST handle no-offer state: return product metadata with empty offers array and helpful message [MUST-03b]
 - MUST handle multi-offer state: show comparison across all retailer/store combinations [MUST-03c]

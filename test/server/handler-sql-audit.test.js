@@ -16,15 +16,16 @@ function selectList(sql) {
   return sql.slice(0, from);
 }
 
-function recordingDb({ row = null, rows = [] }) {
+function recordingDb({ row = null, rows = [], allFor = {} }) {
   const sqls = [];
   return {
     sqls,
     prepare(sql) {
       sqls.push(sql);
+      const override = Object.keys(allFor).find(fragment => sql.includes(fragment));
       return {
         get: () => row,
-        all: () => rows,
+        all: () => (override ? allFor[override] : rows),
       };
     },
   };
@@ -89,6 +90,37 @@ describe('hot-path SELECT column audit', () => {
     assert.equal(res.offers[0].offerKey, 'k');
     assert.equal(res.offers[0].priceContext.storeId, 'paknsave:001');
     assert.equal(res.offers[0].historyUrl, '/api/products/paknsave:milk/history?context=7');
+    // isOnSpecial comes from the materialized deal_signals probe (#56), not a
+    // hardcoded false. The shared fake answers every query with rows, so the
+    // fixture's context 7 counts as signaled here; the empty case is below.
+    assert.ok(
+      db.sqls.some(s => s.includes('FROM deal_signals WHERE product_id = ?')),
+      'product detail probes deal_signals for isOnSpecial'
+    );
+    assert.equal(res.offers[0].isOnSpecial, true);
+  });
+
+  it('product detail isOnSpecial is false when the offer context has no deal signal', async () => {
+    const offerRow = {
+      offer_key: 'k', context_id: 7, price_regular_cents: 599,
+      price_promo_cents: null, price_member_cents: null,
+      comparative: null, observed_at: NOW,
+      store_id: 'paknsave:001', store_name: 'Royal Oak', scope_kind: 'physical-store',
+      retailer_id: 'paknsave', retailer_name: "PAK'nSAVE",
+    };
+    const productRow = {
+      id: 'paknsave:milk', retailer_id: 'paknsave', name: 'Milk 1L', brand: 'Pams',
+      category: 'Dairy', image_url: null, size: '1L', source_id: null, gtin: null,
+      first_seen_at: NOW, updated_at: NOW,
+    };
+    const db = recordingDb({
+      row: productRow, rows: [offerRow],
+      allFor: { 'FROM deal_signals': [] },
+    });
+    const handlers = createPublicHandlers({ getDb: db, appDb: undefined, auth: undefined, clock: () => NOW, startedAt: NOW });
+    const res = await handlers.getProduct({ params: { productId: 'paknsave:milk' }, query: {}, clock: () => NOW });
+    assert.equal(res.offers.length, 1);
+    assert.equal(res.offers[0].isOnSpecial, false);
   });
 
   it('history query does not read source_data', async () => {

@@ -404,6 +404,8 @@ describe('public API server', () => {
         assert.deepEqual(Object.keys(body.offers[0].priceContext).sort(),
           ['retailerId', 'retailerName', 'scopeKind', 'storeId', 'storeName']);
         assert.deepEqual(body.offers[0].comparative, { type: 'was', price: 699 });
+        // No materialized deal signal for this fixture offer -> not on special (#56).
+        assert.equal(body.offers[0].isOnSpecial, false);
       } finally {
         await srv.close();
       }

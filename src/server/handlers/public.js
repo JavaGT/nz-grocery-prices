@@ -286,6 +286,15 @@ export function createPublicHandlers({ getDb, appDb, auth, clock, startedAt, que
         }));
     }
 
+    // isOnSpecial mirrors the materialized truth /api/deals serves: the
+    // offer's context has a deal_signals row (idx_ds_product keeps this a
+    // cheap indexed probe per product detail view).
+    const specialContexts = new Set(
+      db().prepare('SELECT context_id FROM deal_signals WHERE product_id = ?')
+        .all(productId)
+        .map(r => r.context_id)
+    );
+
     return {
       product: formatProduct(productRow),
       offers: offers.map(o => ({
@@ -303,7 +312,7 @@ export function createPublicHandlers({ getDb, appDb, auth, clock, startedAt, que
           member: o.price_member_cents,
         },
         comparative: o.comparative ? JSON.parse(o.comparative) : null,
-        isOnSpecial: false,
+        isOnSpecial: specialContexts.has(o.context_id),
         lastSeenAt: new Date(o.observed_at).toISOString(),
         historyUrl: `/api/products/${productId}/history?context=${o.context_id}`,
       })),

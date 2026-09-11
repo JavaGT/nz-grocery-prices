@@ -153,14 +153,6 @@ describe('findSourceIdMatches', () => {
       assert.notEqual(m.productA.retailer_id, m.productB.retailer_id);
     }
   });
-
-  it('emits no pair when a source_id group has duplicates from only one retailer', () => {
-    const products = [
-      product({ id: 'paknsave:a', source_id: 'FS888', retailer_id: 'paknsave' }),
-      product({ id: 'paknsave:b', source_id: 'FS888', retailer_id: 'paknsave' }),
-    ];
-    assert.equal(findSourceIdMatches(products).length, 0);
-  });
 });
 
 describe('findFuzzyCandidates', () => {

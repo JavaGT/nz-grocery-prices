@@ -110,3 +110,36 @@ describe("nightHealth + streakFromNights", () => {
     assert.equal(streakFromNights(nights).streak, 1);
   });
 });
+
+// ---- catch-up retry semantics (BREADTH-17) --------------------------------
+
+describe("nightHealth with catch-up retry lines", () => {
+  const stamp = "2026-09-10T15:30:00Z"; // Sep 11 NZST
+
+  it("a same-stamp catch-up retry heals the night (last line per retailer wins)", () => {
+    const lines = [
+      ...run(stamp, true).slice(0, 1), // paknsave healthy
+      line(stamp, "newworld", 1, false), // bootstrap abort
+      ...run(stamp, true).slice(2), // freshchoice, warehouse, woolworths
+      line(stamp, "newworld", 0, true), // catch-up retry healed
+    ];
+    const nights = nightHealth(groupRuns(lines));
+    assert.equal(nights.get("2026-09-11").healthy, true);
+  });
+
+  it("a retry that fails again keeps the night unhealthy", () => {
+    const lines = [
+      ...run(stamp, true),
+      line(stamp, "newworld", 1, false), // original abort
+      line(stamp, "newworld", 1, false), // retry failed too
+    ];
+    const nights = nightHealth(groupRuns(lines));
+    assert.equal(nights.get("2026-09-11").healthy, false);
+  });
+
+  it("an unexpected extra retailer still blocks the night", () => {
+    const lines = [...run(stamp, true), line(stamp, "mystery", 0, true)];
+    const nights = nightHealth(groupRuns(lines));
+    assert.equal(nights.get("2026-09-11").healthy, false);
+  });
+});

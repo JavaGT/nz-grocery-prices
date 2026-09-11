@@ -147,7 +147,12 @@ floor; bootstrap fetches (store list / category tree / sitemap) retry in
 rounds before a lane aborts; the Warehouse walker re-crawls fresh every
 run (its offset manifest stalled the lane at 0 products while reporting
 healthy — `--resume` opts back in for crashed manual crawls). Gate state:
-`node scripts/breadth-pilot-gate.js` (3 consecutive healthy nights).
+`node scripts/breadth-pilot-gate.js` (3 consecutive healthy nights). Since
+2026-09-11 (BREADTH-17/#33) the runner retries a bootstrap-aborted
+Foodstuffs banner once per run after a 300 s cool-down
+(`BREADTH_FS_CATCHUP_DELAY_S`, disable with `BREADTH_FS_CATCHUP=0`), and
+the gate judges each retailer by its LAST health line of the run — a
+healed retry counts as a healthy night.
 
 ### 2026-09-07 incident check + hardening
 

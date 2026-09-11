@@ -5,10 +5,12 @@
 //
 // Reads the append-only health log written by breadth-pilot-nightly.sh
 // (one line per retailer per run: "<LOG_STAMP> <retailer> exit=<code> {json}").
-// A run is healthy when EVERY retailer line for that run has exit=0 and a
-// JSON summary with healthy:true. A "night" is the NZST calendar date the
-// run belongs to; the streak counts consecutive healthy nights backward
-// from the most recent run.
+// A run is healthy when every expected retailer has at least one line for
+// that run and each retailer's LAST line is exit=0 with healthy:true — the
+// nightly's catch-up retry (BREADTH-17) re-runs a bootstrap-aborted banner
+// under the same run stamp, so the latest line is the verdict. A "night" is
+// the NZST calendar date the run belongs to; the streak counts consecutive
+// healthy nights backward from the most recent run.
 //
 // Usage:
 //   node scripts/breadth-pilot-gate.js [--health-log <path>] [--target N]
@@ -105,11 +107,14 @@ export function nightHealth(
     if (!nights.has(date)) nights.set(date, { healthy: false, anyRun: false });
     const night = nights.get(date);
     night.anyRun = true;
-    const retailers = new Set(entries.map((entry) => entry.retailer));
+    // Catch-up retries append a second line for the same retailer under the
+    // same run stamp; the last line for a retailer is the verdict.
+    const latest = new Map();
+    for (const entry of entries) latest.set(entry.retailer, entry);
     const complete =
-      entries.length === expectedRetailers.length &&
-      expectedRetailers.every((retailer) => retailers.has(retailer));
-    if (complete && entries.every((entry) => entry.healthy)) night.healthy = true;
+      latest.size === expectedRetailers.length &&
+      expectedRetailers.every((retailer) => latest.has(retailer));
+    if (complete && [...latest.values()].every((entry) => entry.healthy)) night.healthy = true;
   }
   return nights;
 }

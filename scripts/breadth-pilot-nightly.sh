@@ -41,6 +41,15 @@ COOLDOWN_S="${BREADTH_COOLDOWN_S:-120}"
 # default. Watch circuit-breaker/incompleteCoverage health lines; revert by
 # setting BREADTH_FS_DELAY_MS=5000 if the shared host tarpits.
 FS_DELAY_MS="${BREADTH_FS_DELAY_MS:-3000}"
+# Catch-up retry (BREADTH-17): a Foodstuffs banner that loses its bootstrap
+# to a transient 500 stretch aborts pre-seed (Sep 5/7/9/11), and on a
+# discovery night that leaves a 3-day-stale archive. The collector's own
+# 5x30s bootstrap rounds did not outlast the observed stretches, so the
+# runner re-runs each still-unhealthy FS banner ONCE after this cool-down.
+# CATCHUP_DELAY_S must outlast a stretch, not a blip — 300s default; 0
+# disables the wait (tests). Set BREADTH_FS_CATCHUP=0 to disable retries.
+CATCHUP="${BREADTH_FS_CATCHUP:-1}"
+CATCHUP_DELAY_S="${BREADTH_FS_CATCHUP_DELAY_S:-300}"
 LOG_STAMP="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 
 echo "=== breadth-pilot start ${LOG_STAMP} ===" >> "$RUN_LOG"
@@ -162,6 +171,52 @@ wait "$foodstuffs_lane" || overall=1
 wait "$freshchoice_lane" || overall=1
 wait "$warehouse_lane" || overall=1
 wait "$woolworths_lane" || overall=1
+
+# banner_healthy <retailer>: 0 when the retailer's LAST health line for this
+# run (same LOG_STAMP) is exit=0 with healthy:true. summary_line always
+# emits healthy as the first key, so the prefix match is reliable.
+banner_healthy() {
+  last="$(grep "^${LOG_STAMP} $1 " "$HEALTH_LOG" 2>/dev/null | tail -1)"
+  case "$last" in
+    *" exit=0 "*'{"healthy":true'*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+# Catch-up retry for bootstrap-aborted Foodstuffs banners (BREADTH-17/#33).
+# Only unhealthy FS banners are retried, once each, serially (shared host);
+# retry health lines share the run stamp and breadth-pilot-gate.js takes the
+# last line per retailer, so a healed retry counts as a healthy night.
+if [ "$overall" -ne 0 ] && [ "$CATCHUP" = "1" ]; then
+  retry_banners=""
+  for retailer in paknsave newworld; do
+    banner_healthy "$retailer" || retry_banners="$retry_banners $retailer"
+  done
+  if [ -n "$retry_banners" ]; then
+    echo "=== breadth-pilot catch-up: retrying:${retry_banners} after ${CATCHUP_DELAY_S}s cooldown ===" \
+      >> "$RUN_LOG"
+    sleep "$CATCHUP_DELAY_S"
+    first=1
+    for retailer in $retry_banners; do
+      [ "$first" = "1" ] || sleep "$COOLDOWN_S"
+      first=0
+      case "$retailer" in
+        paknsave)
+          run_collector paknsave "$REPO_ROOT/data/breadth-pilot.jsonl" \
+            foodstuffs-mobile-breadth.js --retailer paknsave --delay-ms "$FS_DELAY_MS" || true ;;
+        newworld)
+          run_collector newworld "$REPO_ROOT/data/breadth-pilot-nw.jsonl" \
+            foodstuffs-mobile-breadth.js --retailer newworld --delay-ms "$FS_DELAY_MS" || true ;;
+      esac
+    done
+    # Only the FS banners' verdicts change; other lanes keep the exit codes
+    # from the waits above, so recompute overall from their tonight-lines.
+    overall=0
+    for retailer in paknsave newworld freshchoice warehouse woolworths; do
+      banner_healthy "$retailer" || overall=1
+    done
+  fi
+fi
 
 # Record the running streak of consecutive healthy nights (gate: 3) in the
 # run log — the health log stays strictly machine-parseable.

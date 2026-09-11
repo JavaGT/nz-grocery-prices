@@ -17,7 +17,7 @@ import { appendFile, writeFile } from "node:fs/promises";
 import { parseObservation } from "../../src/domain/observation.js";
 import { assertNotLiveArchive } from "../../scripts/lib/breadth-helpers.js";
 
-function parseArgs(argv) {
+export function parseArgs(argv) {
   const args = { _: [] };
   for (let i = 0; i < argv.length; i += 1) {
     const token = argv[i];
@@ -26,8 +26,8 @@ function parseArgs(argv) {
       continue;
     }
     const key = token.slice(2);
-    if (key === "stdout") {
-      args.stdout = true;
+    if (key === "stdout" || key === "force") {
+      args[key] = true;
       continue;
     }
     args[key] = argv[i + 1];

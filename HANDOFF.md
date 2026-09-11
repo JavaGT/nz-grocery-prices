@@ -4,6 +4,20 @@
 
 Run retailer price collection on this Mac and serve the completed archive to a hosted app. GitHub Actions collection has been intentionally removed.
 
+## Current agent status — 2026-09-12
+
+The latest completed automation wave is the 10:10 NZST run (`efeb16b`): the
+nightly was healthy except for the known paknsave Foodstuffs bootstrap 500
+tracked by closed ticket **#33**, whose catch-up retry first runs on
+2026-09-13 03:30 NZST. The config-review edits in that wave are already
+landed; do not repeat them.
+
+Open decision/follow-up tickets currently relevant to agent work: **#50,
+#51, #52, #53, #54, #55, #57, #58, #60, #61**. Tickets **#33, #59, #62,
+#63, #64, #65** are closed. Use `gh -R JavaGT/nz-grocery-prices issue list
+--state open` before filing a new finding; the list above is a handoff
+snapshot, not a replacement for the tracker.
+
 ## Scheduled round 2026-09-10 (collection health + improvement pass)
 
 Sep 10 03:30 nightly: **all five lanes healthy** (paknsave 11,079;

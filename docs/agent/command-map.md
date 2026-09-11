@@ -7,7 +7,7 @@ suffices for collectors.
 ## Prerequisites
 
 - Node 26.3.1+ (for app server, build-db, matching, and SQLite/app/server tests)
-- Node 20+ (collectors, CLI, adapter tests)
+- Node 20+ (collectors, CLI, and collector/adapter tests)
 - No `npm install` needed — zero runtime dependencies.
 
 ## Targeted checks (run these first)

@@ -2,7 +2,7 @@
 
 NZ grocery price archive + SQLite-backed price·minder app. ESM Node, zero
 dependencies, `node:test`. **Node 26.3.1+** for the app server / SQLite; Node
-20+ for collectors and the legacy dashboard.
+20+ for collectors and collector-focused tests. The legacy dashboard is deleted.
 
 ## Start here
 
@@ -91,4 +91,3 @@ behavior lessons go in `~/.config/opencode/rules/lessons.md`.)
   insert path that can no-op or early-return while the caller still
   increments a counter will eventually hide data loss; make callees return a
   reason and let one place decide success.
-

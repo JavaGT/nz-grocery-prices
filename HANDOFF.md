@@ -13,10 +13,11 @@ tracked by closed ticket **#33**, whose catch-up retry first runs on
 landed; do not repeat them.
 
 Open decision/follow-up tickets currently relevant to agent work: **#50,
-#51, #52, #53, #54, #55, #57, #58, #60, #61**. Tickets **#33, #59, #62,
-#63, #64, #65** are closed. Use `gh -R JavaGT/nz-grocery-prices issue list
---state open` before filing a new finding; the list above is a handoff
-snapshot, not a replacement for the tracker.
+#51, #52, #53, #54, #55, #57, #58, #60, #61, #68, #69, #70**. Tickets
+**#33, #59, #62–#67** are closed (#66/#67 fixed in the 11:00 wave: b5874fc,
+807c3cc). Use `gh -R JavaGT/nz-grocery-prices issue list --state open`
+before filing a new finding; the list above is a handoff snapshot, not a
+replacement for the tracker.
 
 ## Scheduled round 2026-09-10 (collection health + improvement pass)
 

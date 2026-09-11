@@ -411,6 +411,7 @@ export class FoodstuffsClient {
           hitsPerPage: options.hitsPerPage ?? 50,
           onPromotion: options.onPromotion ?? false,
           query: options.query,
+          extraFilters: options.extraFilters,
         }),
         "totalPages",
         `Foodstuffs product search (page ${page})`,

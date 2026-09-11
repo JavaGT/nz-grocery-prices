@@ -256,6 +256,28 @@ describe("FoodstuffsClient.searchProducts", () => {
 
 });
 
+describe("FoodstuffsClient.collectProducts", () => {
+
+  it("forwards extraFilters so every collected page stays scoped", async () => {
+    const { fetch, requests } = stubFetchForClient();
+    const client = new FoodstuffsClient({ fetch });
+    await client.collectProducts({
+      storeId: "royaloak",
+      store,
+      maxPages: 2,
+      extraFilters: [`category0NI:"Chilled & Dairy"`],
+    });
+    assert.equal(requests.length, 2);
+    for (const request of requests) {
+      assert.equal(
+        request.body.algoliaQuery.filters,
+        `stores:royaloak AND category0NI:"Chilled & Dairy"`,
+      );
+    }
+  });
+
+});
+
 describe("FoodstuffsClient hardening (malformed auth/payloads)", () => {
 
   function stubFetchWithAuthPayload(authPayload, dataPayload = searchEnvelope) {

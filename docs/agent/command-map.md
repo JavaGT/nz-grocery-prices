@@ -28,14 +28,14 @@ suffices for collectors.
 | Roster + per-retailer status | `sed -n '1,60p' retailers/README.md` | manifest with platform + verification notes |
 | Collect one retailer (page 1) | `node retailers/<slug>/collect.js --stdout --max-pages 1` | validates each record via `parseObservation` |
 | Collect to JSONL | `node retailers/<slug>/collect.js --out /tmp/<slug>.jsonl` | refuses the live archive (`assertNotLiveArchive`) |
-| Campaign tests | `node --test "test/retailers/*.test.js"` | family transforms + 50-retailer registry gate |
+| Campaign tests | `node --test "test/retailers/*.test.js"` | family transforms + 500-retailer registry gate |
 | Cost-per-request adapters | `--page-size` / `--max-products` flags | pbtech, mitre-10, officemax, moore-wilsons (1 request per product) |
 
 ## Full checks
 
 | Task | Command | Notes |
 |---|---|---|
-| Full test suite | `npm test` | ~1,057 tests, ~3.5s (recounted 2026-09-11). All self-contained (temp dirs, port 0). |
+| Full test suite | `npm test` | Full suite; all self-contained (temp dirs, port 0). |
 | Lint / typecheck | **none** | no ESLint, no TypeScript compiler. `npm run check` is the syntax gate. |
 
 ## Run / dev

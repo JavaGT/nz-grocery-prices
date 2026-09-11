@@ -22,6 +22,9 @@ is for recovery attempts of the same run.
 
 The receipt starts with one JSON status line (`schema_version` 1), then a
 short markdown body (verdict, evidence, tickets, commits, next action).
+Receipts dated before 2026-09-11 may use the historical fenced/partial shape;
+they are archival examples only. Every new receipt must use the un-fenced
+one-line JSON shape and all fields in the table below.
 
 JSON fields:
 
@@ -30,7 +33,7 @@ JSON fields:
 | `schema_version` | `1` |
 | `run_id` | `<NZ-date>-<HHMM>` of the scheduled slot |
 | `attempt` | `1`, or `n` on a recovery re-run |
-| `status` | `success` / `partial` / `failed` |
+| `status` | `success` / `partial` / `failed`; use `partial` for the in-progress or "meaningful progression" state (the convergence label is prose, not a schema value) |
 | `failure_class` | free text naming the class; `none` when success |
 | `time_box` | e.g. `completed-within-budget` |
 | `started_at` / `finished_at` | UTC ISO timestamps |

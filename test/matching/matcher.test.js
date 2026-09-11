@@ -147,10 +147,19 @@ describe('findSourceIdMatches', () => {
       product({ id: 'newworld:y', source_id: 'FS999', retailer_id: 'newworld' }),
     ];
     const matches = findSourceIdMatches(products);
-    assert.ok(matches.length >= 4);
+    assert.equal(matches.length, 4);
     for (const m of matches) {
       assert.equal(m.matchMethod, 'auto_source_id');
+      assert.notEqual(m.productA.retailer_id, m.productB.retailer_id);
     }
+  });
+
+  it('emits no pair when a source_id group has duplicates from only one retailer', () => {
+    const products = [
+      product({ id: 'paknsave:a', source_id: 'FS888', retailer_id: 'paknsave' }),
+      product({ id: 'paknsave:b', source_id: 'FS888', retailer_id: 'paknsave' }),
+    ];
+    assert.equal(findSourceIdMatches(products).length, 0);
   });
 });
 

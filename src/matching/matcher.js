@@ -93,6 +93,7 @@ export function findSourceIdMatches(products) {
 
     for (let i = 0; i < group.length; i++) {
       for (let j = i + 1; j < group.length; j++) {
+        if (group[i].retailer_id === group[j].retailer_id) continue;
         const [aId, bId] = canonicalPair(group[i].id, group[j].id);
         matches.push({
           productAId: aId,

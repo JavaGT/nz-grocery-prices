@@ -151,10 +151,10 @@ removed 311 stray newworld records from the paknsave archive on 2026-09-05
 re-run while that backup exists). Watch the BREADTH-14 trial (foodstuffs at
 3000 ms pacing) in the health log for a week. Open follow-up: BREADTH-13
 sidecar index snapshot (issue #7, design notes there).
-Install
-`ops/nz.grocery-prices.breadth.daemon.plist.template` as a 3:30am LaunchDaemon
-when scheduling is wanted. It deliberately does not write the app's
-authoritative `data/prices.jsonl` archive.
+Install `ops/install-breadth-agent.sh` when scheduling is wanted. It installs a
+3:30am user LaunchAgent from
+`ops/nz.grocery-prices.breadth.agent.plist.template` and deliberately does not
+write the app's authoritative `data/prices.jsonl` archive.
 
 Health rules (hardened 2026-09-05 after two silent/lost pilot nights): a
 lane is unhealthy unless it collects at least its `--min-expected-products`
@@ -267,7 +267,7 @@ folders + 5 existing); manifest + per-retailer evidence: `retailers/README.md`.
 - Signed-in dashboard: deal ledger, watch list, preferred stores (Workbench session cookie).
 - Visual source: `docs/designs/price-minder-refined-mockup.html`. Brief: workbench `projects/grocery-prices/IMPLEMENTATION-BRIEF.md`.
 - It uses Workbench built-in username/password sessions and SQLite for private account data.
-- Public product search/history currently reads JSONL directly; it does not yet use a SQLite price projection.
+- Public product search/history reads the SQLite price projection; the JSONL archive remains the authoritative rebuild input.
 - Price contexts are explicit: Foodstuffs physical store, Woolworths pickup/fulfilment, FreshChoice store-site, Warehouse national online.
 - `DECISIONLOG.md` and `docs/wayfinding-mvp.md` contain the product decisions. `docs/sqlite-website-design.md` is a future scale/read-performance design, not the current archive implementation.
 
@@ -275,8 +275,8 @@ folders + 5 existing); manifest + per-retailer evidence: `retailers/README.md`.
 
 This handoff predates the CORE-6 dashboard deletion on 2026-08-24. The
 repository is now clean with respect to the legacy dashboard; local scheduling
-work is confined to the runner, daemon template, focused runner test, README,
-and this handoff.
+work is confined to the runner, LaunchAgent template, focused runner test,
+README, and this handoff.
 
 CORE-5 (2026-08-24) shrank the package root to exactly 8 exports:
 `PriceArchive`, `JsonlObservationRepository`, `MemoryObservationRepository`,

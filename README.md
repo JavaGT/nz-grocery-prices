@@ -285,14 +285,15 @@ resume from manifests; Woolworths walks all departments for its single
 anonymous fulfilment store each night. This is live network collection and
 does not update `data/prices.jsonl`.
 
-To schedule it at 3:30am on a headless macOS collector, use the
-`ops/nz.grocery-prices.breadth.daemon.plist.template` LaunchDaemon template.
-The run may take over an hour because each retailer is deliberately paced. The
-one-time installer fills in the current repository path and account, then
-registers the daemon:
+To schedule it at 3:30am on a macOS collector, run the one-time installer; it
+fills in the current repository path and installs a 3:30am user LaunchAgent
+from `ops/nz.grocery-prices.breadth.agent.plist.template` (no sudo — the job
+fires while the user is logged in; headless machines can adapt the template
+into a LaunchDaemon). The run may take over an hour because each retailer is
+deliberately paced:
 
 ```sh
-sudo sh ops/install-breadth-daemon.sh
+sh ops/install-breadth-agent.sh
 ```
 
 The latest run and accumulated pilot corpus can be summarized without making

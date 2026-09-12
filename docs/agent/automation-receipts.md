@@ -26,6 +26,10 @@ Receipts dated before 2026-09-11 may use the historical fenced/partial shape;
 they are archival examples only. Every new receipt must use the un-fenced
 one-line JSON shape and all fields in the table below.
 
+Before committing, parse the first line as JSON and check that `status` is one
+of `success`, `partial`, or `failed`. “Meaningful progression” is a useful
+prose convergence label, but is not a valid JSON status value.
+
 JSON fields:
 
 | Field | Meaning |

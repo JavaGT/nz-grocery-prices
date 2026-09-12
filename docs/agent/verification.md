@@ -19,6 +19,7 @@ No ESLint or TypeScript compiler exists. `npm run check` is the type gate.
 
 | Touched layer | Run |
 |---|---|
+| Agent docs/config only (`AGENTS.md`, `HANDOFF.md`, `docs/agent/`) | `git diff --check && npm run check && npm test` (no source-layer targeted test applies) |
 | `src/adapters/` | `node --test 'test/adapters/*.test.js'` |
 | `src/sqlite/` | `node --test 'test/sqlite/*.test.js'` |
 | `src/server/`, `src/app/` | `node --test 'test/server/*.test.js' 'test/app/*.test.js'` |

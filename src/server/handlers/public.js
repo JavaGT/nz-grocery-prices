@@ -34,6 +34,21 @@ const TIER_WATCH_PREFERRED = 'watch-preferred';
 const TIER_WATCH_OTHER = 'watch-other';
 const TIER_ALL = 'all';
 
+// Deal-audit heuristic (ticket #79): implausible-looking deals stay in the
+// feed but carry signal.suspect so the UI can highlight and filter them for
+// review — the owner explicitly declined a sanity floor that drops data.
+// 90%+ drops and sub-50c current prices catch misconfigured upstream
+// specials (e.g. 1-cent placeholder prices) without hiding anything.
+const AUDIT_DROP_PERCENT = 90;
+const AUDIT_CURRENT_CENTS = 50;
+
+function isSuspectDeal(dropPercent, currentCents) {
+  return (
+    dropPercent >= AUDIT_DROP_PERCENT ||
+    (currentCents != null && currentCents < AUDIT_CURRENT_CENTS)
+  );
+}
+
 const DEFAULT_DEALS_CACHE_TTL_MS = 5 * 60 * 1000;
 
 function defaultDealsCacheTtlMs() {
@@ -490,6 +505,7 @@ export function createPublicHandlers({ getDb, appDb, auth, clock, startedAt, que
           dropPercent,
           referenceCents: r.reference_cents,
           currentCents: r.current_cents,
+          suspect: isSuspectDeal(dropPercent, r.current_cents),
           savingsText: dropPercent > 0 ? `${Math.round(dropPercent)}% off` : 'All-time low',
         },
         cents: { regular: r.reference_cents, current: r.current_cents },
@@ -517,6 +533,9 @@ export function createPublicHandlers({ getDb, appDb, auth, clock, startedAt, que
     historyBacked.sort((a, b) => (b.signal.dropPercent || 0) - (a.signal.dropPercent || 0));
     advertised.sort((a, b) => (b.signal.dropPercent || 0) - (a.signal.dropPercent || 0));
 
+    const suspectCount = historyBacked.filter(d => d.signal.suspect).length +
+      advertised.filter(d => d.signal.suspect).length;
+
     const storeCounts = db().prepare('SELECT COUNT(DISTINCT id) AS total FROM price_contexts').get();
     const storesWithOffers = db().prepare('SELECT COUNT(DISTINCT context_id) AS c FROM offer_revisions').get();
 
@@ -524,6 +543,7 @@ export function createPublicHandlers({ getDb, appDb, auth, clock, startedAt, que
       computedAt: now,
       sig,
       historyBacked, advertised,
+      suspectCount,
       archiveFreshness: { totalStores: storeCounts?.total || 0, storesWithData: storesWithOffers?.c || 0 },
     };
     dealsCache.clear();
@@ -556,9 +576,13 @@ export function createPublicHandlers({ getDb, appDb, auth, clock, startedAt, que
     const filter = ctx.query.filter || 'all';
     const limit = clamp(ctx.query.limit, 1, 200, 120);
     const retailer = (ctx.query.retailer || '').trim();
+    const suspect = ctx.query.suspect || 'include';
 
     if (!['history-backed', 'advertised', 'all'].includes(filter)) {
       throw new StatusError(400, 'INVALID_FILTER', 'Filter must be history-backed, advertised, or all');
+    }
+    if (!['include', 'only', 'hide'].includes(suspect)) {
+      throw new StatusError(400, 'INVALID_SUSPECT', 'suspect must be include, only, or hide');
     }
 
     // Time comes from the factory-injected clock (same one all wiring passes
@@ -573,6 +597,13 @@ export function createPublicHandlers({ getDb, appDb, auth, clock, startedAt, que
       advertised = [];
     } else if (filter === 'advertised') {
       historyBacked = [];
+    }
+    if (suspect === 'only') {
+      historyBacked = historyBacked.filter(d => d.signal.suspect);
+      advertised = advertised.filter(d => d.signal.suspect);
+    } else if (suspect === 'hide') {
+      historyBacked = historyBacked.filter(d => !d.signal.suspect);
+      advertised = advertised.filter(d => !d.signal.suspect);
     }
 
     const totalCount = historyBacked.length + advertised.length;
@@ -611,6 +642,7 @@ export function createPublicHandlers({ getDb, appDb, auth, clock, startedAt, que
     const body = {
       historyBacked: resultHistory, advertised: resultAdvertised, stale: false,
       archiveFreshness: universe.archiveFreshness,
+      suspectCount: universe.suspectCount,
       total: totalCount, limit,
     };
     if (tierSummary) body.tiers = tierSummary;
@@ -621,7 +653,7 @@ export function createPublicHandlers({ getDb, appDb, auth, clock, startedAt, que
     // generation are all part of it.
     if (!tiers) {
       return new CachedResponse({
-        token: `${retailer || '*'}|${universe.sig}|${universe.computedAt}|${filter}|${limit}`,
+        token: `${retailer || '*'}|${universe.sig}|${universe.computedAt}|${filter}|${suspect}|${limit}`,
         body,
         maxAgeMs: dealsCacheTtlMs,
       });

@@ -831,6 +831,57 @@ describe('public API server', () => {
       }
     });
 
+    it('flags implausible deals as suspect and filters by ?suspect [audit, #79]', async () => {
+      // Owner decision on #79: no sanity floor — implausible deals stay in
+      // the feed but carry signal.suspect so they can be highlighted and
+      // filtered for audit (e.g. 1-cent placeholder specials from upstream).
+      const records = [
+        productRec('paknsave:suspect', { data: { name: 'Too Good Deal' } }),
+        productRec('paknsave:normal', { data: { name: 'Normal Deal' } }),
+        storeRec('paknsave:royaloak'),
+        // 95% drop (200c baseline → 10c now): suspect by drop AND current.
+        ...[60, 45, 30].map((days) =>
+          offerRec('paknsave:suspect', 'paknsave:royaloak', { regularCents: 200 },
+            { observedAt: daysAgo(days) })),
+        offerRec('paknsave:suspect', 'paknsave:royaloak', { regularCents: 10 },
+          { observedAt: daysAgo(1) }),
+        // ~17% drop: a genuine deal, not suspect.
+        ...[60, 45, 30].map((days) =>
+          offerRec('paknsave:normal', 'paknsave:royaloak', { regularCents: 599 },
+            { observedAt: daysAgo(days) })),
+        offerRec('paknsave:normal', 'paknsave:royaloak', { regularCents: 499 },
+          { observedAt: daysAgo(1) }),
+      ];
+      const srv = await createTestServer({ records });
+      try {
+        const all = await fetchJson(`${srv.baseUrl}/api/deals`);
+        assert.equal(all.status, 200);
+        assert.equal(typeof all.body.suspectCount, 'number');
+        assert.ok(all.body.suspectCount >= 1, 'suspect deals present in the universe');
+        const flagged = all.body.historyBacked.find(d => d.product.id === 'paknsave:suspect');
+        const normal = all.body.historyBacked.find(d => d.product.id === 'paknsave:normal');
+        assert.equal(flagged.signal.suspect, true, '95% drop flagged');
+        assert.equal(normal.signal.suspect, false, 'genuine drop not flagged');
+
+        const only = await fetchJson(`${srv.baseUrl}/api/deals?suspect=only`);
+        assert.equal(only.status, 200);
+        assert.ok(only.body.historyBacked.every(d => d.signal.suspect), 'only returns suspect deals');
+        assert.ok(only.body.historyBacked.some(d => d.product.id === 'paknsave:suspect'));
+        assert.equal(only.body.historyBacked.some(d => d.product.id === 'paknsave:normal'), false,
+          'genuine deals excluded by suspect=only');
+
+        const hide = await fetchJson(`${srv.baseUrl}/api/deals?suspect=hide`);
+        assert.equal(hide.status, 200);
+        assert.ok(hide.body.historyBacked.every(d => !d.signal.suspect), 'hide excludes suspect deals');
+
+        const bad = await fetchJson(`${srv.baseUrl}/api/deals?suspect=bogus`);
+        assert.equal(bad.status, 400);
+        assert.equal(bad.body.error.code, 'INVALID_SUSPECT');
+      } finally {
+        await srv.close();
+      }
+    });
+
     it('caps limit at 200', async () => {
       const srv = await createTestServer({ records: [] });
       try {

@@ -115,8 +115,11 @@ export async function saveManifest(path, data) {
  * `rounds` total attempts, waiting `gapMs` between rounds. This is the
  * layer ABOVE per-request retries: when a retailer's API 500s for a
  * stretch, one walker-level round trip every gapMs rides it out instead
- * of aborting the whole nightly lane. Rethrows the last error once all
- * rounds fail. `onRetry(attempt, error)` reports each spent round.
+ * of aborting the whole nightly lane. Errors marked `nonRetryable`
+ * (deterministic 4xx) rethrow immediately — rounds exist to ride out
+ * transient stretches, and a deterministic answer cannot change between
+ * them. Rethrows the last error once all rounds fail.
+ * `onRetry(attempt, error)` reports each spent round.
  */
 export async function withRetryRounds(fn, {
   rounds = 3,
@@ -136,6 +139,7 @@ export async function withRetryRounds(fn, {
       return await fn(attempt);
     } catch (error) {
       lastError = error;
+      if (error?.nonRetryable) throw error;
       if (attempt >= rounds) break;
       onRetry(attempt, error);
       await sleep(gapMs);

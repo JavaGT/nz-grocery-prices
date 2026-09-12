@@ -409,6 +409,25 @@ test("withRetryRounds rethrows the last error once all rounds fail", async () =>
   assert.equal(calls, 3);
 });
 
+test("withRetryRounds fails fast on a nonRetryable error", async () => {
+  let calls = 0;
+  const sleeps = [];
+  const doomed = new Error("Mobile request /x failed: 404 Not Found");
+  doomed.nonRetryable = true;
+  await assert.rejects(
+    withRetryRounds(
+      () => {
+        calls += 1;
+        return Promise.reject(doomed);
+      },
+      { rounds: 5, gapMs: 1000, sleep: async (ms) => sleeps.push(ms) },
+    ),
+    /404 Not Found/,
+  );
+  assert.equal(calls, 1, "a deterministic error must not spend another round");
+  assert.deepEqual(sleeps, []);
+});
+
 test("withRetryRounds validates its options", async () => {
   await assert.rejects(
     withRetryRounds(async () => {}, { rounds: 0 }),

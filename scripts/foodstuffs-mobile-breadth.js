@@ -639,6 +639,23 @@ export async function crawlStore({
     const requeues = [];
     for (const { thunk, error } of wave.failed) {
       const message = error?.message ?? String(error);
+      // A deterministic 4xx (marked nonRetryable by the client) answers
+      // the same way every round — declaring the path incomplete now
+      // saves the remaining rounds instead of re-running the doomed
+      // request. 5xx and network errors keep their rounds (BREADTH-17).
+      if (error?.nonRetryable) {
+        warn(
+          `${thunk.id} failed: ${message} — deterministic 4xx, ` +
+            `coverage is incomplete for this path`,
+        );
+        incompleteNodes.push({
+          path: thunk.categoryPath.join("/"),
+          depth: thunk.categoryPath.length - 1,
+          reason: "page-failed-deterministic",
+          error: message,
+        });
+        continue;
+      }
       const attempts = (retryAttempts.get(thunk.id) ?? 0) + 1;
       retryAttempts.set(thunk.id, attempts);
       if (attempts <= pageRetryRounds) {

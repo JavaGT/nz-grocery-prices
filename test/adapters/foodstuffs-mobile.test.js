@@ -319,6 +319,31 @@ describe("MobileFoodstuffsClient", () => {
     assert.equal(attempts, 1, "a 404 must be attempted exactly once, not burn the retry budget");
   });
 
+  it("retries an exhausted 5xx without marking it nonRetryable", async () => {
+    let attempts = 0;
+    let caught;
+    const fetch = async (url) => {
+      if (String(url).includes("/mobile/store/physical")) {
+        attempts += 1;
+        return { ok: false, status: 503, statusText: "Service Unavailable" };
+      }
+      return { ok: true, status: 200, json: async () => ({ access_token: "t", expires_in: 3600 }) };
+    };
+    const client = new MobileFoodstuffsClient({ fetch, retryBackoffMs: 1 });
+    try {
+      await client.listStores();
+    } catch (error) {
+      caught = error;
+    }
+    assert.equal(attempts, 3, "a 503 must still burn the full retry budget (1 + RETRYABLE_ATTEMPTS)");
+    assert.ok(caught, "an exhausted 5xx must reject");
+    assert.equal(
+      caught.nonRetryable,
+      undefined,
+      "an exhausted 5xx stays unmarked so the walker may still requeue the page",
+    );
+  });
+
   it("retries a 429 like a transient 5xx", async () => {
     let attempts = 0;
     const fetch = async (url) => {

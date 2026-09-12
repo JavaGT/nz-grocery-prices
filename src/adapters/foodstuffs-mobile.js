@@ -180,11 +180,13 @@ export class MobileFoodstuffsClient {
    */
   async #request(path, init = {}) {
     const token = await this.#authenticate();
-    // Bounded retries: ONE owner (this client — nothing wraps mobile
-    // fetches). Transient connect blips, 5xx, and 429 must not kill a
-    // nightly pass; other 4xx are deterministic and fail in one attempt.
-    // Pacing applies between attempts. Timeout ceiling still caps each
-    // attempt so silent hangs become counted failures.
+    // Bounded retries, two layers: this client owns attempt-level retries
+    // (transient connect blips, 5xx, 429 — a nightly pass must not die on
+    // one blip); other 4xx are deterministic and fail in one attempt.
+    // The breadth walker (scripts/foodstuffs-mobile-breadth.js) owns
+    // page-level requeues above that and honors nonRetryable to skip
+    // doomed pages. Pacing applies between attempts. Timeout ceiling
+    // still caps each attempt so silent hangs become counted failures.
     const maxAttempts = 1 + RETRYABLE_ATTEMPTS;
     let lastError;
     for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
@@ -216,13 +218,17 @@ export class MobileFoodstuffsClient {
         }
         if (!response.ok) {
           try { await response.body?.cancel?.(); } catch { /* teardown is best-effort */ }
-          // A deterministic 4xx (anything except 429) answers the same way
-          // every attempt; mark it so the catch below fails fast instead of
-          // burning the retry budget on it.
           const error = new Error(
             `Mobile request ${path} failed: ${response.status} ${response.statusText}`,
           );
-          error.nonRetryable = true;
+          // Mark only a deterministic 4xx (never 429/5xx): it answers the
+          // same way every attempt, so the catch below fails fast and the
+          // breadth walker refuses to requeue the page. An exhausted 5xx
+          // or 429 stays unmarked — it was retried to budget here and a
+          // later walker round may still succeed.
+          if (response.status < 500 && response.status !== 429) {
+            error.nonRetryable = true;
+          }
           throw error;
         }
         return parseJsonResponse(response, `Mobile request ${path}`);

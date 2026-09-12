@@ -286,6 +286,32 @@ describe("crawlStore (mobile)", () => {
     assert.ok(sleeps.length >= 2);
   });
 
+  it("does not requeue a page that failed with a deterministic 4xx", async () => {
+    const tree = [treeNode("Pantry")];
+    let pageCalls = 0;
+    const scripted = {
+      "store-1:mcat=cat0=Pantry:page0": () => {
+        pageCalls += 1;
+        const error = new Error(
+          "Mobile request /mobile/v1/products/category failed: 404 Not Found",
+        );
+        error.nonRetryable = true;
+        throw error;
+      },
+    };
+    const warnings = [];
+    const { result } = await drive(() => tree, scripted, {
+      collectWarning: (msg) => warnings.push(msg),
+    });
+
+    assert.equal(pageCalls, 1, "a deterministic 4xx page must not be requeued");
+    assert.equal(result.incompleteCoverage, true);
+    assert.equal(result.incompleteNodes.length, 1);
+    assert.equal(result.incompleteNodes[0].path, "Pantry");
+    assert.equal(result.incompleteNodes[0].reason, "page-failed-deterministic");
+    assert.ok(warnings.some((w) => w.includes("deterministic 4xx")));
+  });
+
   it("aborts the store crawl only after all tree retry rounds fail", async () => {
     let treeCalls = 0;
     await assert.rejects(

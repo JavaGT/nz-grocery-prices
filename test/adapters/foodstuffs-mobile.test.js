@@ -305,6 +305,41 @@ describe("MobileFoodstuffsClient", () => {
     assert.equal(cancelled, true, "the error body must be cancelled to release the connection");
   });
 
+  it("does not retry a deterministic 4xx response", async () => {
+    let attempts = 0;
+    const fetch = async (url) => {
+      if (String(url).includes("/mobile/store/physical")) {
+        attempts += 1;
+        return { ok: false, status: 404, statusText: "Not Found" };
+      }
+      return { ok: true, status: 200, json: async () => ({ access_token: "t", expires_in: 3600 }) };
+    };
+    const client = new MobileFoodstuffsClient({ fetch, retryBackoffMs: 1 });
+    await assert.rejects(() => client.listStores(), /failed: 404 Not Found/);
+    assert.equal(attempts, 1, "a 404 must be attempted exactly once, not burn the retry budget");
+  });
+
+  it("retries a 429 like a transient 5xx", async () => {
+    let attempts = 0;
+    const fetch = async (url) => {
+      if (String(url).includes("/mobile/store/physical")) {
+        attempts += 1;
+        if (attempts === 1) {
+          return { ok: false, status: 429, statusText: "Too Many Requests" };
+        }
+        return {
+          ok: true, status: 200,
+          json: async () => ({ stores: [{ id: "s1", name: "Store 1" }] }),
+        };
+      }
+      return { ok: true, status: 200, json: async () => ({ access_token: "t", expires_in: 3600 }) };
+    };
+    const client = new MobileFoodstuffsClient({ fetch, retryBackoffMs: 1 });
+    const stores = await client.listStores();
+    assert.equal(attempts, 2, "429 must be retried once like a transient 5xx");
+    assert.deepEqual(stores.map((s) => s.id), ["s1"]);
+  });
+
   it("retries transient network failures before succeeding", async () => {
     let attempts = 0;
     const fetch = async (url) => {

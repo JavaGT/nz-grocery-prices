@@ -181,9 +181,10 @@ export class MobileFoodstuffsClient {
   async #request(path, init = {}) {
     const token = await this.#authenticate();
     // Bounded retries: ONE owner (this client — nothing wraps mobile
-    // fetches). Transient connect blips and 5xx must not kill a nightly
-    // pass; pacing applies between attempts. Timeout ceiling still caps
-    // each attempt so silent hangs become counted failures.
+    // fetches). Transient connect blips, 5xx, and 429 must not kill a
+    // nightly pass; other 4xx are deterministic and fail in one attempt.
+    // Pacing applies between attempts. Timeout ceiling still caps each
+    // attempt so silent hangs become counted failures.
     const maxAttempts = 1 + RETRYABLE_ATTEMPTS;
     let lastError;
     for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
@@ -200,15 +201,14 @@ export class MobileFoodstuffsClient {
           },
         });
         this.#lastCompletedAt = Date.now();
-        if (
-          response.status >= 500 &&
-          response.status <= 599 &&
-          attempt < maxAttempts - 1
-        ) {
+        const retryableStatus =
+          (response.status >= 500 && response.status <= 599) ||
+          response.status === 429;
+        if (retryableStatus && attempt < maxAttempts - 1) {
           // Cancel the unread error body before the backoff sleep so the
           // connection is released (same contract as fetchWithRetry).
           try { await response.body?.cancel?.(); } catch { /* teardown is best-effort */ }
-          lastError = new Error(`Mobile request ${path} failed: 5xx`);
+          lastError = new Error(`Mobile request ${path} failed: ${response.status}`);
           await new Promise((resolve) =>
             setTimeout(resolve, this.#retryBackoffMs * (attempt + 1)),
           );
@@ -216,13 +216,19 @@ export class MobileFoodstuffsClient {
         }
         if (!response.ok) {
           try { await response.body?.cancel?.(); } catch { /* teardown is best-effort */ }
-          throw new Error(
+          // A deterministic 4xx (anything except 429) answers the same way
+          // every attempt; mark it so the catch below fails fast instead of
+          // burning the retry budget on it.
+          const error = new Error(
             `Mobile request ${path} failed: ${response.status} ${response.statusText}`,
           );
+          error.nonRetryable = true;
+          throw error;
         }
         return parseJsonResponse(response, `Mobile request ${path}`);
       } catch (error) {
         this.#lastCompletedAt = Date.now();
+        if (error?.nonRetryable) throw error;
         lastError = error;
         if (attempt >= maxAttempts - 1) throw error;
         await new Promise((resolve) =>

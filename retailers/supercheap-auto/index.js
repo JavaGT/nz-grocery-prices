@@ -43,7 +43,9 @@ const PROFILE = {
     /class="the-price">\s*\$([\d,.]+)/,
   ],
   wasPrice: [
-    /class="product-standard-price[^"]*">[\s\S]{0,250}?class="the-price">\s*\$([\d,.]+)/,
+    // The span carries a title attribute in live markup ("Standard Price"),
+    // so the class attribute cannot be anchored to its closing quote.
+    /class="product-standard-price[^"]*"[^>]*>[\s\S]{0,250}?class="the-price">\s*\$([\d,.]+)/,
     /%22wasPrice%22%3A([\d.]+)/,
   ],
   brand: [/class="brand-name">\s*([^<]+?)\s*</, /%22item_brand%22%3A%22([^%"]+)%22/],

@@ -211,6 +211,45 @@ test("a profile without name regexes falls back to the anchor title; without fin
   assert.equal(parseHtmlTiles(`<div>${HF_TILE}</div>`, noPrice).length, 0);
 });
 
+/** Mirrors the Supercheap Auto SFCC tile pricing block (live markup 2026-09-13):
+ * the was-price span carries a title attribute, and both price spans nest
+ * the-price inside sp-nowrap with a ^ superscript after the amount. */
+const SCCA_PROFILE = {
+  tileStart: /<div[^>]*class="product-tile[ "]/g,
+  id: [/\/p\/[a-z0-9%.-]+\/(\d+)\.html/],
+  name: [/class="name-link"[^>]*title="([^"]+)"/],
+  linkClass: "thumb-link",
+  finalPrice: [
+    /class="product-sales-price[^"]*"[^>]*>[\s\S]{0,250}?class="the-price">\s*\$([\d,.]+)/,
+  ],
+  wasPrice: [
+    /class="product-standard-price[^"]*"[^>]*>[\s\S]{0,250}?class="the-price">\s*\$([\d,.]+)/,
+  ],
+  image: false,
+};
+
+const SCCA_TILE = `<div class="product-tile " data-itemid="532895">
+  <a class="thumb-link" title="Nulon Long Life Red Coolant 5L" href="/p/nulon-long-life-red-coolant-5l/532895.html">
+    <span class="name-link" title="Nulon Long Life Red Coolant 5L">Nulon Long Life Red Coolant 5L</span>
+  </a>
+  <div class="product-pricing">
+    <span class="product-sales-price has-standard-price" title="Sale Price">
+      <span class="sp-nowrap"><span class="the-price">$71.49</span><sup>^</sup></span>
+    </span>
+    <span class="product-standard-price" title="Standard Price">
+      <span class="sp-nowrap"><span class="the-price">$129.99</span><sup>^</sup></span>
+    </span>
+  </div>
+</div>`;
+
+test("SFCC was-price span with a title attribute still yields regular+promo", () => {
+  const tiles = parseHtmlTiles(`<div>${SCCA_TILE}</div>`, SCCA_PROFILE);
+  assert.equal(tiles.length, 1);
+  assert.equal(tiles[0].id, "532895");
+  assert.equal(tiles[0].regularCents, 12999);
+  assert.equal(tiles[0].promoCents, 7149);
+});
+
 test("HtmlGridClient rejects a malformed profile at construction, not mid-walk", () => {
   const base = { slug: "hfexample", origin: "https://hf.example", categories: ["hunting"] };
   assert.throws(

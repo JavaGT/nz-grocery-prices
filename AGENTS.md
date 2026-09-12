@@ -29,9 +29,8 @@ dependencies, `node:test`. **Node 26.3.1+** for the app server / SQLite; Node
 7. **Unattended runs write receipts**: if this is a scheduled/automation run,
    record one receipt per `docs/agent/automation-receipts.md` before
    finishing (path, JSON status line, run_id/attempt derivation). The JSON
-   `status` must be `success`, `partial`, or `failed`; use
-   “meaningful progression” only as the prose convergence label, not as a
-   schema value.
+   enums come from the scheduler schema, not free choice: `status` is
+   `success`, `meaningful-progression`, or `honest-stop`.
 
 ## Hard rules (load-bearing — violating these is a bug)
 

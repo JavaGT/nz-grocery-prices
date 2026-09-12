@@ -26,9 +26,12 @@ Receipts dated before 2026-09-11 may use the historical fenced/partial shape;
 they are archival examples only. Every new receipt must use the un-fenced
 one-line JSON shape and all fields in the table below.
 
-Before committing, parse the first line as JSON and check that `status` is one
-of `success`, `partial`, or `failed`. “Meaningful progression” is a useful
-prose convergence label, but is not a valid JSON status value.
+Before committing, parse the first line as JSON and check that `status`,
+`failure_class`, and `time_box` use their scheduler-schema enums exactly (see
+the table). The enums come from the scheduler's receipt schema (v1, activated
+2026-09-10T15:24:13Z), not from free choice — receipts in the wild have used
+`success`, `meaningful-progression`, and `honest-stop`, never `partial` or
+`failed`.
 
 JSON fields:
 
@@ -37,9 +40,9 @@ JSON fields:
 | `schema_version` | `1` |
 | `run_id` | `<NZ-date>-<HHMM>` of the scheduled slot |
 | `attempt` | `1`, or `n` on a recovery re-run |
-| `status` | `success` / `partial` / `failed`; use `partial` for the in-progress or "meaningful progression" state (the convergence label is prose, not a schema value) |
-| `failure_class` | free text naming the class; `none` when success |
-| `time_box` | e.g. `completed-within-budget` |
+| `status` | `success` / `meaningful-progression` / `honest-stop` — the convergence labels ARE the schema values |
+| `failure_class` | `none` / `dispatch-failure` / `provider-failure` / `timeout` / `cancelled` / `incomplete-after-recovery` |
+| `time_box` | `completed-within-budget` / `checkpointed-at-cutoff` / `overrun-with-reason` |
 | `started_at` / `finished_at` | UTC ISO timestamps |
 | `next_action` | concrete follow-up, naming ticket numbers/dates |
 | `evidence` | array of `{path, kind}` — paths must exist on disk (kind: `check` or `artifact`) |

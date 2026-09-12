@@ -11,10 +11,15 @@ export function canonicalPair(idA, idB) {
 }
 
 export function evidenceHashForGtin(productA, productB) {
+  // Hash the normalized GTINs — the identity findGtinMatches grouped the
+  // pair by — so raw strings differing only by whitespace yield one stable
+  // hash instead of churning the pair on every orchestrator run.
+  const a = normalizeGTIN(productA.gtin) ?? String(productA.gtin ?? '');
+  const b = normalizeGTIN(productB.gtin) ?? String(productB.gtin ?? '');
   return createHash('sha256')
-    .update(String(productA.gtin || ''))
+    .update(a)
     .update('\x00')
-    .update(String(productB.gtin || ''))
+    .update(b)
     .digest('hex');
 }
 

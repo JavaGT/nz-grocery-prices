@@ -46,6 +46,24 @@ describe('findGtinMatches', () => {
     assert.equal(m.confidence, 1.0);
   });
 
+  it('pairs GTINs that normalize to the same value and hashes them stably', () => {
+    const products = [
+      product({ id: 'paknsave:1', gtin: '9412345678901', retailer_id: 'paknsave' }),
+      product({ id: 'newworld:1', gtin: ' 9412345678901 ', retailer_id: 'newworld' }),
+    ];
+    const matches = findGtinMatches(products);
+    assert.equal(matches.length, 1, 'whitespace-variant GTINs must pair');
+    assert.equal(matches[0].evidenceHash, evidenceHashForGtin(products[0], products[1]));
+    assert.equal(
+      matches[0].evidenceHash,
+      evidenceHashForGtin(
+        product({ gtin: '9412345678901' }),
+        product({ gtin: '9412345678901' }),
+      ),
+      'normalized-equal GTINs must produce one stable evidence hash',
+    );
+  });
+
   it('does not match different GTINs', () => {
     const products = [
       product({ id: 'paknsave:1', gtin: '9412345678901', retailer_id: 'paknsave' }),

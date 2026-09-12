@@ -28,6 +28,7 @@ suffices for collectors.
 | Roster + per-retailer status | `sed -n '1,60p' retailers/README.md` | manifest with platform + verification notes |
 | Collect one retailer (page 1) | `node retailers/<slug>/collect.js --stdout --max-pages 1` | validates each record via `parseObservation` |
 | Collect to JSONL | `node retailers/<slug>/collect.js --out /tmp/<slug>.jsonl` | refuses the live archive (`assertNotLiveArchive`) |
+| Import campaign JSONL into a v2 archive | `node scripts/import-observations.js --file obs.jsonl --archive campaign.jsonl` | whole-observation lines are refused by `build-db` as legacy v1 (CORE-6); the importer appends through `JsonlObservationRepository` so records are v2-encoded, locked, and revision-deduped (re-import is a no-op). Refuses the live archive and `.db` paths; `--dry-run` counts without writing. |
 | Campaign tests | `node --test "test/retailers/*.test.js"` | family transforms + 500-retailer registry gate |
 | Cost-per-request adapters | `--page-size` / `--max-products` flags | pbtech, mitre-10, officemax, moore-wilsons (1 request per product) |
 

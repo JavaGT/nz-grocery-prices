@@ -612,5 +612,13 @@ into the nightly breadth pipeline).
 5. Campaign collectors never touch `data/prices.jsonl` (runner enforces).
 6. `test/retailers/retailer-registry.test.js` gates every folder's shape
    and, once 50 adapters exist, the campaign total.
+7. Campaign JSONL (one PriceObservation per line) is not directly
+   readable by `build-db` — the rebuild refuses whole-observation lines
+   as legacy v1 (CORE-6). Ingest path:
+   `node scripts/import-observations.js --file obs.jsonl --archive
+   campaign.jsonl` (appends v2 records via the shared repository; refuses
+   the live archive), then `npm run build-db -- --file campaign.jsonl
+   --output <db>`. Verified end-to-end 2026-09-13: 18 well-known
+   non-grocery retailers → 7,497 products → 816 deal signals.
 
 Progress: **GOAL MET 2026-09-06 (500-retailer goal)** — **502 working adapters** (5 existing + 497 campaign folders), each live-verified against its platform API. Additional discoveries blocked with probe evidence below. Registry gate: `test/retailers/retailer-registry.test.js` enforces ≥500.

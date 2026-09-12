@@ -48,6 +48,11 @@ export function openDetailDialog(offer, api) {
     panel.appendChild(el('div', { className: 'dialog-signal' }, offer.signalLabel));
   }
 
+  if (offer.suspect) {
+    panel.appendChild(el('div', { className: 'dialog-signal dialog-audit' },
+      '\u26a0 Flagged for audit \u2014 this discount looks implausible'));
+  }
+
   if (offer.promotionData) {
     const prom = typeof offer.promotionData === 'string' ? JSON.parse(offer.promotionData) : offer.promotionData;
     panel.appendChild(el('div', { className: 'dialog-promo' },

@@ -2,20 +2,44 @@ import { el, clear, qs } from '../utils/dom.js';
 import { createProductCard, createSkeletonCard, createEmptyState, createErrorState, createFreshnessBanner } from '../components/card.js';
 import { openDetailDialog } from '../components/detail-dialog.js';
 
+// The API deal shape is nested (product / priceContext / signal / cents);
+// cards and the detail dialog read a flat shape (browse.js maps products
+// the same way). Without this mapping the deals grid renders blank cards.
+function dealToCard(deal) {
+  return {
+    productId: deal.product.id,
+    productName: deal.product.name,
+    retailer: deal.priceContext.retailerId,
+    storeName: deal.priceContext.storeName || deal.priceContext.retailerName,
+    currentCents: deal.cents.current,
+    regularCents: deal.cents.regular,
+    imageUrl: deal.product.imageUrl,
+    observedAt: deal.calculatedAt,
+    signalLabel: deal.signal.kind === 'advertised_only' ? 'On special'
+      : deal.signal.kind === 'all_time_low' ? 'All-time low'
+      : 'Price drop',
+    suspect: deal.signal.suspect === true,
+  };
+}
+
 export function renderDeals(container, api) {
   clear(container);
   container.appendChild(el('div', { className: 'view-loading' }, ...Array(6).fill(null).map(() => createSkeletonCard())));
 
-  let state = { filter: 'all', retailer: '', deals: [], advertised: [], freshness: null, stale: false, tiers: null };
+  let state = { filter: 'all', retailer: '', auditOnly: false, suspectCount: 0, deals: [], advertised: [], freshness: null, stale: false, tiers: null };
 
   async function load() {
     try {
-      const data = await api.deals({ filter: state.filter, limit: 120, retailer: state.retailer || undefined });
+      const data = await api.deals({
+        filter: state.filter, limit: 120, retailer: state.retailer || undefined,
+        suspect: state.auditOnly ? 'only' : undefined,
+      });
       state.deals = data.historyBacked || [];
       state.advertised = data.advertised || [];
       state.freshness = data.archiveFreshness || null;
       state.stale = data.stale || false;
       state.tiers = data.tiers || null;
+      state.suspectCount = data.suspectCount || 0;
       render();
     } catch (e) {
       clear(container);
@@ -51,6 +75,11 @@ export function renderDeals(container, api) {
       }, f.label);
       filterBar.appendChild(btn);
     }
+    filterBar.appendChild(el('button', {
+      className: `filter audit-chip ${state.auditOnly ? 'selected' : ''}`,
+      title: 'Deals whose discount looks implausible (e.g. 100% off or cents-level prices) \u2014 flagged for audit, never removed',
+      onClick: () => { state.auditOnly = !state.auditOnly; load(); }
+    }, `\u26a0 Audit${state.suspectCount > 0 ? ` (${state.suspectCount})` : ''}`));
     container.appendChild(filterBar);
 
     const total = state.deals.length + state.advertised.length;
@@ -84,7 +113,7 @@ export function renderDeals(container, api) {
       container.appendChild(subhead);
       const grid = el('div', { className: 'card-grid' });
       for (const deal of state.deals) {
-        grid.appendChild(createProductCard(deal, {
+        grid.appendChild(createProductCard(dealToCard(deal), {
           onClick: (d) => openDetailDialog(d, api),
         }));
       }
@@ -98,7 +127,7 @@ export function renderDeals(container, api) {
       container.appendChild(subhead);
       const grid = el('div', { className: 'card-grid' });
       for (const deal of state.advertised) {
-        grid.appendChild(createProductCard(deal, {
+        grid.appendChild(createProductCard(dealToCard(deal), {
           onClick: (d) => openDetailDialog(d, api),
         }));
       }
@@ -123,7 +152,7 @@ export function renderDeals(container, api) {
       container.appendChild(subhead);
       const grid = el('div', { className: 'card-grid' });
       for (const deal of tierDeals) {
-        grid.appendChild(createProductCard(deal, {
+        grid.appendChild(createProductCard(dealToCard(deal), {
           onClick: (d) => openDetailDialog(d, api),
         }));
       }

@@ -363,6 +363,9 @@ h3 { font-size: 17px; letter-spacing: -0.035em; margin: 0 0 8px; }
 .pc-now { font-size: 26px; font-weight: 850; letter-spacing: -0.06em; font-variant-numeric: tabular-nums; }
 .pc-was { color: var(--muted); text-decoration: line-through; font-size: 14px; }
 .pc-save { font-size: 14px; font-weight: 700; color: var(--red); }
+.pc-audit { font-size: 12px; font-weight: 700; color: #d68a00; margin-left: 6px; }
+.audit-chip.selected { background: #d68a00; border-color: #d68a00; }
+.dialog-audit { background: #fbe8cc; color: #8a5a00; }
 .pc-kind {
   display: inline-block;
   font-size: 11px;

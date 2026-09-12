@@ -63,6 +63,12 @@ export function createProductCard(offer, opts = {}) {
   if (dropPct != null && dropPct > 0) {
     priceBox.appendChild(el('span', { className: 'pc-save' }, `\u2212${dropPct}%`));
   }
+  if (offer.suspect) {
+    priceBox.appendChild(el('span', {
+      className: 'pc-audit',
+      title: 'Flagged for audit \u2014 this discount looks implausible',
+    }, '\u26a0 Audit'));
+  }
   body.appendChild(priceBox);
 
   if (offer.priceKind) {

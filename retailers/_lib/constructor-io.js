@@ -107,9 +107,11 @@ export class ConstructorSearchClient {
 
   /**
    * Sweep the query terms, paginating each until a short page, and map
-   * results to validated observations (deduped by product id).
+   * results to validated observations (deduped by product id). The shared
+   * runner contract passes `--max-pages` as `maxPages`; it aliases
+   * `maxPagesPerQuery` so the flag actually bounds the sweep.
    */
-  async collectProducts({ maxPagesPerQuery = 5, observedAt } = {}) {
+  async collectProducts({ maxPages, maxPagesPerQuery = maxPages ?? 5, observedAt } = {}) {
     const store = this.getStore();
     const seen = new Set();
     const observations = [];

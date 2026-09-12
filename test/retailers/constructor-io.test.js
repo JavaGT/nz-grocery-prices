@@ -102,3 +102,24 @@ test("mapConstructorItem derives cents, promo, and a validated GTIN", () => {
   assert.equal(spec.gtin, "9300675046018");
   assert.equal(spec.url, "https://km.example/p/43684687");
 });
+
+test("collectProducts honors maxPages as the runner-contract alias for maxPagesPerQuery", async () => {
+  const requested = [];
+  const fullPage = { response: { results: [itemFixture()] } };
+  const client = new ConstructorSearchClient(
+    clientOptions({
+      fetch: async (url) => {
+        requested.push(Number(new URL(url).searchParams.get("page")));
+        return {
+          ok: true,
+          status: 200,
+          headers: { get: () => "application/json" },
+          json: async () => fullPage,
+        };
+      },
+    }),
+  );
+  // A full page keeps the sweep going, so 1 page per query proves the bound.
+  await client.collectProducts({ maxPages: 1 });
+  assert.deepEqual(requested, [1]);
+});

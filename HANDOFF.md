@@ -4,20 +4,26 @@
 
 Run retailer price collection on this Mac and serve the completed archive to a hosted app. GitHub Actions collection has been intentionally removed.
 
-## Current agent status — 2026-09-12
+## Current agent status — 2026-09-13
 
-The latest completed automation wave is the 10:10 NZST run (`efeb16b`): the
-nightly was healthy except for the known paknsave Foodstuffs bootstrap 500
-tracked by closed ticket **#33**, whose catch-up retry first runs on
-2026-09-13 03:30 NZST. The config-review edits in that wave are already
-landed; do not repeat them.
+The latest completed automation wave is the 10:10 NZST run: the 2026-09-13
+03:30 nightly was fully healthy on all five lanes (gate `overall=0`, streak
+reset to 1/3) — the #33 catch-up retry held. This wave fixed **#71**
+(`adf98e7` — foodstuffs-mobile no longer retries deterministic 4xx; 429
+stays retryable) and **#72** (`6132f03` — auto_gtin evidenceHash hashes
+normalized GTINs, so whitespace-variant pairs stop churning every
+orchestrator run; stored pairs rewrite once then converge). Both were
+**APPROVED** by the wave's hostile review
+(`artifacts/reviews/2026-09-13-1010-hostile-review.md`) and closed; review
+follow-ups are ticketed as **#75**. **#73** (evaluate shared breadth pacing
+helper) and **#74** (investigate a one-off wrong-password-200 auth test flake
+under full-suite load) are filed, open.
 
 Open decision/follow-up tickets currently relevant to agent work: **#50,
-#51, #52, #53, #54, #55, #57, #58, #60, #61, #68, #69, #70**. Tickets
-**#33, #59, #62–#67** are closed (#66/#67 fixed in the 11:00 wave: b5874fc,
-807c3cc). Use `gh -R JavaGT/nz-grocery-prices issue list --state open`
-before filing a new finding; the list above is a handoff snapshot, not a
-replacement for the tracker.
+#51, #52, #53, #54, #55, #57, #58, #60, #61, #68, #69, #70, #73, #74, #75**. Tickets **#33, #59, #62–#67** are closed (#66/#67 fixed in the 11:00
+wave: b5874fc, 807c3cc). Use `gh -R JavaGT/nz-grocery-prices issue list
+--state open` before filing a new finding; the list above is a handoff
+snapshot, not a replacement for the tracker.
 
 ## Scheduled round 2026-09-10 (collection health + improvement pass)
 

@@ -258,7 +258,7 @@ export async function runRetailersNightly(overrides = {}) {
     const detail =
       result.outcome === "ok"
         ? null
-        : String(raw.stdout ?? "").replace(/\s+/g, " ").trim().slice(-200);
+        : String(raw.stdout ?? "").replace(/\s+/g, " ").trim().slice(0, 200);
     health({ phase: "collect", stamp, runId, slug, ...result, detail });
     if (result.outcome !== "ok") {
       runLog(`--- ${slug} ${result.outcome} exit=${result.exitCode} ${result.error ?? detail ?? ""}`.trimEnd());

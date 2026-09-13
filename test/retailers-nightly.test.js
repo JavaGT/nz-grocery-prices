@@ -11,7 +11,17 @@ const {
   runRetailersNightly,
   runIdFor,
   streakFromSummaries,
+  parseArgs,
 } = await import("../scripts/retailers-nightly.js");
+
+test("defaults: 250-slug nightly batches with a proportional catch-up budget", () => {
+  const opts = parseArgs([]);
+  assert.equal(opts.batch, 250, "owner-set 2026-09-13: full roster every 2 nights");
+  assert.equal(opts.catchupMax, 60, "retry budget scales with the batch");
+  // Explicit flags still win over the defaults.
+  assert.equal(parseArgs(["--batch", "60"]).batch, 60);
+  assert.equal(parseArgs(["--catchup-max", "20"]).catchupMax, 20);
+});
 
 async function makeRosterDir(slugs) {
   const dir = await mkdtemp(join(tmpdir(), "retailers-roster-"));

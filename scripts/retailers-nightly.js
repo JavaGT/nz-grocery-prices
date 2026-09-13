@@ -68,14 +68,16 @@ const NZ_TZ_OFFSET_H = 12;
 
 export function parseArgs(argv) {
   const out = {
-    batch: 60,
+    // Owner-set nightly batch (2026-09-13): 250 slugs/night refreshes the
+    // 497-store roster every 2 nights; the catch-up budget scales with it.
+    batch: 250,
     concurrency: 4,
     timeoutS: 180,
     maxObservations: 500,
     minOkFraction: 0.8,
     catchup: 1,
     catchupDelayS: 300,
-    catchupMax: 20,
+    catchupMax: 60,
     slugs: null,
     dryRun: false,
     retailersDir: join(REPO_ROOT, "retailers"),

@@ -11,6 +11,45 @@ import { fetchWithRetry, parseJsonResponse, readBodyText } from "../../src/adapt
 export const BROWSER_UA =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.0.0 Safari/537.36";
 
+/**
+ * Per-origin request pacing. Campaign hosts are ordinary storefronts, but
+ * some platforms throttle per client IP across ALL their stores (Shopify's
+ * shared edge in particular): one fast sweep over many Shopify hosts reads
+ * as one abusive client and 429s the rest of the batch. Adapters on the
+ * default global fetch therefore space their requests per origin; an
+ * injected fetch (tests, offline fixtures, curl transports) skips pacing
+ * unless it opts in with `pace: true`.
+ */
+export const DEFAULT_REQUEST_GAP_MS = 500;
+const defaultClock = { now: () => Date.now(), sleep: (ms) => new Promise((resolveSleep) => setTimeout(resolveSleep, ms)) };
+const originChains = new Map();
+
+/**
+ * Serialize per origin and wait until `gapMs` has passed since the origin's
+ * previous paced request. `clock` is injectable for tests.
+ */
+export async function paceOrigin(origin, gapMs = DEFAULT_REQUEST_GAP_MS, clock = defaultClock) {
+  if (!gapMs || gapMs <= 0) return;
+  let state = originChains.get(origin);
+  if (!state) {
+    state = { lastAt: 0, chain: Promise.resolve() };
+    originChains.set(origin, state);
+  }
+  const run = state.chain.then(async () => {
+    const wait = state.lastAt + gapMs - clock.now();
+    if (wait > 0) await clock.sleep(wait);
+    state.lastAt = clock.now();
+  });
+  state.chain = run.catch(() => {});
+  await run;
+}
+
+/** Origin pacing is skipped for test seams unless explicitly opted into. */
+export function shouldPace(options) {
+  if (options.pace !== undefined) return options.pace;
+  return options.fetch === undefined;
+}
+
 export function assertOk(response, operation) {
   if (response.ok) return response;
   throw new Error(`${operation} failed: ${response.status} ${response.statusText}`);
@@ -21,12 +60,25 @@ function cleanHeaders(headers) {
   return Object.fromEntries(Object.entries(headers ?? {}).filter(([, v]) => v !== undefined));
 }
 
+/** Origin of a URL object or string, or null when unparseable. */
+function originOf(url) {
+  try {
+    return new URL(url).origin;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * GET a URL and parse the body as JSON, with retries and hard errors that
- * name the operation. `options`: { fetch, headers, timeout, retry, signal }.
+ * name the operation. `options`: { fetch, headers, timeout, retry, signal,
+ * pace, gapMs }.
  */
 export async function getJson(url, options = {}) {
-  const { fetch, headers, timeout, retry, signal } = options;
+  const { fetch, headers, timeout, retry, signal, gapMs } = options;
+  if (shouldPace(options)) {
+    await paceOrigin(originOf(url), gapMs);
+  }
   const response = await fetchWithRetry(url, {
     fetch,
     headers: cleanHeaders({ accept: "application/json", ...headers }),
@@ -39,8 +91,15 @@ export async function getJson(url, options = {}) {
 }
 
 /** GET a URL as text (HTML grids, JSONP, anything not-quite-JSON). */
+/**
+ * GET a URL as text (HTML grids, JSONP, anything not-quite-JSON).
+ * `options`: { fetch, headers, timeout, retry, signal, pace, gapMs }.
+ */
 export async function getText(url, options = {}) {
-  const { fetch, headers, timeout, retry, signal } = options;
+  const { fetch, headers, timeout, retry, signal, gapMs } = options;
+  if (shouldPace(options)) {
+    await paceOrigin(originOf(url), gapMs);
+  }
   const response = await fetchWithRetry(url, {
     fetch,
     // No application/json here: CS-Cart and friends switch to their AJAX

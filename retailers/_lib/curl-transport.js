@@ -6,6 +6,7 @@
 
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+import { paceOrigin } from "./http.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -39,17 +40,21 @@ function curlFailureError(url, error) {
 /**
  * GET a URL through curl, returning the body text. `headers` carry any
  * extra request headers; user-agent is passed separately (curl folds it
- * into its own flag set). Failures throw an error naming the URL, curl's
- * exit code, and bounded stderr/body excerpts; the execFile-level timeout
- * (max-time + 2s grace) is a wedge-guard so the promise cannot outlive
- * curl's own `--max-time`.
+ * into its own flag set). Paced per origin like http.js (curl is a real
+ * network transport; tests disable with `pace: false`). Failures throw an
+ * error naming the URL, curl's exit code, and bounded stderr/body excerpts;
+ * the execFile-level timeout (max-time + 2s grace) is a wedge-guard so the
+ * promise cannot outlive curl's own `--max-time`.
  */
 export async function curlGetText(url, {
   headers = {},
   userAgent,
   curlPath = "curl",
   timeoutMs = 30000,
+  gapMs,
+  pace = true,
 } = {}) {
+  if (pace) await paceOrigin(new URL(url).origin, gapMs);
   const headerArguments = Object.entries(headers)
     .filter(([name]) => name.toLocaleLowerCase("en-NZ") !== "user-agent")
     .flatMap(([name, value]) => ["--header", `${name}: ${value}`]);

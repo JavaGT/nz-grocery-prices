@@ -307,6 +307,7 @@ describe("MobileFoodstuffsClient", () => {
 
   it("does not retry a deterministic 4xx response", async () => {
     let attempts = 0;
+    let caught;
     const fetch = async (url) => {
       if (String(url).includes("/mobile/store/physical")) {
         attempts += 1;
@@ -315,8 +316,13 @@ describe("MobileFoodstuffsClient", () => {
       return { ok: true, status: 200, json: async () => ({ access_token: "t", expires_in: 3600 }) };
     };
     const client = new MobileFoodstuffsClient({ fetch, retryBackoffMs: 1 });
-    await assert.rejects(() => client.listStores(), /failed: 404 Not Found/);
+    try {
+      await client.listStores();
+    } catch (error) {
+      caught = error;
+    }
     assert.equal(attempts, 1, "a 404 must be attempted exactly once, not burn the retry budget");
+    assert.equal(caught?.nonRetryable, true, "the walker reads the nonRetryable flag directly — assert it, not just its side effect");
   });
 
   it("retries an exhausted 5xx without marking it nonRetryable", async () => {

@@ -96,6 +96,42 @@ test("runIdFor shifts UTC to the NZ calendar day", () => {
   assert.equal(runIdFor(new Date("2026-09-12T23:05:00Z")), "2026-09-13-1105");
 });
 
+test("failed health detail keeps the error tail so status codes survive truncation", async () => {
+  const retailersDir = await makeRosterDir(["crashy"]);
+  const work = await mkdtemp(join(tmpdir(), "retailers-detail-"));
+  try {
+    // A real crash dump: code frame + caret noise first, the thrown message
+    // (with the HTTP status) last — pushed well past the first 200 chars.
+    const stdout = [
+      "file:///repo/retailers/_lib/http.js:55",
+      '    throw new Error(`${operation} failed: ${response.status} ${response.statusText}`);',
+      "    ^",
+      "f".repeat(300),
+      "Error: shopify /products.json page 1 failed: 429 Too Many Requests",
+    ].join("\n");
+    const summary = await runRetailersNightly({
+      retailersDir,
+      archiveDir: join(work, "a"),
+      combinedArchive: join(work, "c.jsonl"),
+      stateFile: join(work, "s"),
+      healthLog: join(work, "h.jsonl"),
+      runLog: join(work, "r.log"),
+      catchup: 0,
+      collectSlug: async () => ({ exitCode: 1, stdout }),
+      importSlug: async () => 0,
+    });
+    assert.equal(summary.failed, 1);
+    const lines = (await readFile(join(work, "h.jsonl"), "utf8")).trim().split("\n").map(JSON.parse);
+    const failed = lines.find((e) => e.phase === "collect" && e.outcome === "failed");
+    assert.match(failed.detail, /^Error: shopify/, "detail starts at the thrown message");
+    assert.match(failed.detail, /429 Too Many Requests/, "the status code survives");
+    assert.ok(!failed.detail.includes("ffff"), "code-frame noise is dropped");
+  } finally {
+    await rm(work, { recursive: true, force: true });
+    await rm(retailersDir, { recursive: true, force: true });
+  }
+});
+
 test("streakFromSummaries counts consecutive healthy runs backward", () => {
   const line = (phase, healthy) => JSON.stringify({ phase, healthy });
   assert.equal(

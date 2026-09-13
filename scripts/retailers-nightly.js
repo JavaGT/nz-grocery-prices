@@ -257,10 +257,18 @@ export async function runRetailersNightly(overrides = {}) {
     const verdict = classifyCollect(raw);
     const result = { ...verdict, seconds, exitCode: raw.exitCode, error: raw.error ?? null };
     results.set(slug, result);
+    // Health detail keeps the ERROR TAIL, not the head: the thrown message
+    // (with the HTTP status code) sits at the end of a flattened crash dump,
+    // after the code frame and caret line.
+    const flat = String(raw.stdout ?? "").replace(/\s+/g, " ").trim();
+    const errorMatches = [...flat.matchAll(/\w*Error: /g)];
+    const lastError = errorMatches.at(-1);
     const detail =
       result.outcome === "ok"
         ? null
-        : String(raw.stdout ?? "").replace(/\s+/g, " ").trim().slice(0, 200);
+        : lastError
+          ? flat.slice(lastError.index, lastError.index + 200)
+          : flat.slice(-200);
     health({ phase: "collect", stamp, runId, slug, ...result, detail });
     if (result.outcome !== "ok") {
       runLog(`--- ${slug} ${result.outcome} exit=${result.exitCode} ${result.error ?? detail ?? ""}`.trimEnd());

@@ -75,12 +75,16 @@ export function mapDetail(detail) {
 
 export async function fetchProductDetail(code, options = {}) {
   const url = `${OCC_ORIGIN}/occ/v2/${BASE_SITE}/products/${encodeURIComponent(code)}?fields=FULL`;
+  // Sitemap shards lag the catalogue: delisted products answer 404/410.
+  // Skip them instead of aborting the shard walk (2026-09-13: product
+  // 84909 answered 410 and killed every run that reached it).
   return getJson(url, {
     fetch: options.fetch,
     headers: { "user-agent": options.userAgent },
     timeout: options.timeout,
     retry: options.retry,
     operation: `mitre-10 occ ${code}`,
+    allowedStatus: [404, 410],
   });
 }
 

@@ -72,10 +72,12 @@ function originOf(url) {
 /**
  * GET a URL and parse the body as JSON, with retries and hard errors that
  * name the operation. `options`: { fetch, headers, timeout, retry, signal,
- * pace, gapMs }.
+ * pace, gapMs, allowedStatus } — statuses listed in allowedStatus (e.g.
+ * 404/410 for sitemap-lagged delistings) return undefined instead of
+ * throwing, letting callers skip dead items without aborting a walk.
  */
 export async function getJson(url, options = {}) {
-  const { fetch, headers, timeout, retry, signal, gapMs } = options;
+  const { fetch, headers, timeout, retry, signal, gapMs, allowedStatus } = options;
   if (shouldPace(options)) {
     await paceOrigin(originOf(url), gapMs);
   }
@@ -86,6 +88,9 @@ export async function getJson(url, options = {}) {
     retry,
     signal,
   });
+  if (Array.isArray(allowedStatus) && allowedStatus.includes(response.status)) {
+    return undefined;
+  }
   assertOk(response, options.operation ?? url.toString());
   return parseJsonResponse(response, options.operation ?? url.toString());
 }

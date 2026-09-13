@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { mapDetail, parseShardProductUrls } from "../../retailers/mitre-10/index.js";
+import { mapDetail, parseShardProductUrls, fetchProductDetail } from "../../retailers/mitre-10/index.js";
 import { buildObservation } from "../../retailers/_lib/observation.js";
 import { parseObservation } from "../../src/domain/observation.js";
 
@@ -45,4 +45,35 @@ test("mapDetail falls back to price as regular and drops junk", () => {
   assert.equal(plain.promoCents, undefined);
   assert.equal(mapDetail({ code: "1", name: "X", price: null }), undefined);
   assert.equal(mapDetail({ code: "1", price: { value: 5 } }), undefined);
+  assert.equal(mapDetail(undefined), undefined, "delisted skip flows through as no observation");
+});
+
+test("fetchProductDetail returns undefined for sitemap-lagged delistings (404/410)", async () => {
+  // 2026-09-13 live: product 84909 answered 410 Gone and aborted every
+  // shard walk that reached it.
+  for (const status of [404, 410]) {
+    const detail = await fetchProductDetail("84909", {
+      fetch: async () => ({ ok: false, status, headers: { get: () => undefined } }),
+    });
+    assert.equal(detail, undefined, `status ${status} must skip, not throw`);
+  }
+  const detail = await fetchProductDetail("52375", {
+    fetch: async () => ({
+      ok: true,
+      status: 200,
+      headers: { get: () => "application/json" },
+      json: async () => ({ code: "52375", name: "Sinkers", price: { value: 6.98 } }),
+    }),
+  });
+  assert.equal(detail.code, "52375");
+});
+
+test("fetchProductDetail still throws on infrastructure failures (500)", async () => {
+  await assert.rejects(
+    fetchProductDetail("1", {
+      fetch: async () => ({ ok: false, status: 500, headers: { get: () => undefined } }),
+      retry: false,
+    }),
+    /failed: 500/,
+  );
 });

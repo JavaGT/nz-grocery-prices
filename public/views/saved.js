@@ -1,6 +1,6 @@
 import { el, clear } from '../utils/dom.js';
 import { formatDate } from '../utils/format.js';
-import { createSkeletonCard, createEmptyState, createErrorState } from '../components/card.js';
+import { createSkeletonCard, createEmptyState, createErrorState, showRowError } from '../components/card.js';
 
 export function renderSaved(container, api) {
   clear(container);
@@ -85,7 +85,10 @@ export function renderSaved(container, api) {
             await api.deleteSearch(s.id);
             searches = searches.filter(x => x.id !== s.id);
             render();
-          } catch {}
+          } catch (err) {
+            if (err.isAuthError) return; // api.js fired auth:required; the app reroutes to Settings
+            showRowError(item, 'Couldn\u2019t delete \u2014 try again');
+          }
         }
       }, 'Delete');
       actions.appendChild(delBtn);

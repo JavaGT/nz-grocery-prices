@@ -1,6 +1,6 @@
 import { el, clear } from '../utils/dom.js';
 import { formatCents } from '../utils/format.js';
-import { createProductCard, createSkeletonCard, createEmptyState, createErrorState } from '../components/card.js';
+import { createProductCard, createSkeletonCard, createEmptyState, createErrorState, showRowError } from '../components/card.js';
 import { openDetailDialog } from '../components/detail-dialog.js';
 
 export function renderWatchlist(container, api) {
@@ -56,7 +56,10 @@ export function renderWatchlist(container, api) {
             await api.removeWatch(entry.id);
             entries = entries.filter(e => e.id !== entry.id);
             render();
-          } catch {}
+          } catch (err) {
+            if (err.isAuthError) return; // api.js fired auth:required; the app reroutes to Settings
+            showRowError(item, 'Couldn\u2019t remove \u2014 try again');
+          }
         }
       }, 'Remove');
       actions.appendChild(delBtn);

@@ -5,6 +5,7 @@ import { renderBrowse } from './views/browse.js';
 import { renderWatchlist } from './views/watchlist.js';
 import { renderSaved } from './views/saved.js';
 import { renderSettings } from './views/settings.js';
+import { renderNotFound } from './views/notfound.js';
 
 let currentCleanup = null;
 
@@ -89,7 +90,7 @@ function route(main) {
       renderSettings(main, api);
       break;
     default:
-      location.hash = 'deals';
+      renderNotFound(main, viewName);
   }
 }
 

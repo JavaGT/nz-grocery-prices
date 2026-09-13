@@ -112,6 +112,19 @@ export function createErrorState(message, onRetry) {
   return wrap;
 }
 
+// Inline failure feedback for a failed destructive row action (remove/delete):
+// keep the row, replace any previous message, and say the action did not land.
+export function showRowError(item, message) {
+  for (const child of [...item.children]) {
+    if (child.classList && child.classList.contains('row-error')) child.remove();
+  }
+  item.appendChild(el('span', {
+    className: 'row-error',
+    style: 'color:var(--orange);font-size:13px',
+    role: 'status',
+  }, message));
+}
+
 export function createFreshnessBanner(freshness) {
   if (!freshness) return null;
   const { latestCollection, totalStores, storesWithData } = freshness;

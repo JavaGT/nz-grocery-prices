@@ -28,6 +28,8 @@ export function renderSettings(container, api) {
     aboutSection.appendChild(el('p', { className: 'quiet' }, 'price\u00b7minder \u2014 New Zealand grocery price intelligence. Collects prices from major NZ grocery retailers.'));
     container.appendChild(aboutSection);
   }
+
+  render();
 }
 
 function renderAuthForm(api, onSuccess) {
@@ -45,14 +47,35 @@ function renderAuthForm(api, onSuccess) {
   const errorEl = el('div', { className: 'auth-error hide' });
   form.appendChild(errorEl);
 
+  // Form rules mirror the server exactly (src/server/handlers/private.js):
+  // username ^[a-zA-Z][a-zA-Z0-9_-]{2,29}$, password 8-256 chars. The hints
+  // surface those rules before submit so server rejections stay rare.
   const usernameField = el('div', { className: 'auth-field' });
   usernameField.appendChild(el('label', { htmlFor: 'auth-username' }, 'Username'));
-  usernameField.appendChild(el('input', { id: 'auth-username', name: 'username', required: true, minlength: '2', maxlength: '50' }));
+  usernameField.appendChild(el('input', {
+    id: 'auth-username',
+    name: 'username',
+    required: true,
+    minlength: '3',
+    maxlength: '30',
+    pattern: '[a-zA-Z][a-zA-Z0-9_-]{2,29}',
+    title: '3-30 characters, starting with a letter; only letters, numbers, underscores or hyphens',
+  }));
+  usernameField.appendChild(el('small', { className: 'quiet' }, '3-30 characters, starting with a letter; only letters, numbers, _ or -.'));
   form.appendChild(usernameField);
 
   const passwordField = el('div', { className: 'auth-field' });
   passwordField.appendChild(el('label', { htmlFor: 'auth-password' }, 'Password'));
-  passwordField.appendChild(el('input', { id: 'auth-password', name: 'password', type: 'password', required: true, minlength: '4', maxlength: '200' }));
+  passwordField.appendChild(el('input', {
+    id: 'auth-password',
+    name: 'password',
+    type: 'password',
+    required: true,
+    minlength: '8',
+    maxlength: '256',
+    title: 'Between 8 and 256 characters',
+  }));
+  passwordField.appendChild(el('small', { className: 'quiet' }, 'At least 8 characters.'));
   form.appendChild(passwordField);
 
   const submitBtn = el('button', { type: 'submit', className: 'btn btn-primary' }, 'Sign In');

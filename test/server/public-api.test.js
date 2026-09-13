@@ -401,6 +401,9 @@ describe('public API server', () => {
         assert.equal(body.offers.length, 1);
         assert.deepEqual(Object.keys(body.offers[0]).sort(),
           ['cents', 'comparative', 'historyUrl', 'isOnSpecial', 'lastSeenAt', 'offerKey', 'priceContext']);
+        // Plain per-product link: historyUrl must not advertise ?context=
+        // per-store filtering the handler does not implement (#55).
+        assert.equal(body.offers[0].historyUrl, '/api/products/paknsave:milk/history');
         assert.deepEqual(Object.keys(body.offers[0].priceContext).sort(),
           ['retailerId', 'retailerName', 'scopeKind', 'storeId', 'storeName']);
         assert.deepEqual(body.offers[0].comparative, { type: 'was', price: 699 });

@@ -25,15 +25,18 @@ const defaultClock = { now: () => Date.now(), sleep: (ms) => new Promise((resolv
 const originChains = new Map();
 
 /**
- * Serialize per origin and wait until `gapMs` has passed since the origin's
- * previous paced request. `clock` is injectable for tests.
+ * Serialize per origin — or per `chainKey` when given, so one process can
+ * share a chain across many origins of the same platform (Shopify's shared
+ * edge throttles per client IP across all its stores). `clock` is
+ * injectable for tests.
  */
-export async function paceOrigin(origin, gapMs = DEFAULT_REQUEST_GAP_MS, clock = defaultClock) {
+export async function paceOrigin(origin, gapMs = DEFAULT_REQUEST_GAP_MS, clock = defaultClock, chainKey) {
   if (!gapMs || gapMs <= 0) return;
-  let state = originChains.get(origin);
+  const key = chainKey ?? origin;
+  let state = originChains.get(key);
   if (!state) {
     state = { lastAt: 0, chain: Promise.resolve() };
-    originChains.set(origin, state);
+    originChains.set(key, state);
   }
   const run = state.chain.then(async () => {
     const wait = state.lastAt + gapMs - clock.now();
@@ -44,10 +47,16 @@ export async function paceOrigin(origin, gapMs = DEFAULT_REQUEST_GAP_MS, clock =
   await run;
 }
 
-/** Origin pacing is skipped for test seams unless explicitly opted into. */
+/**
+ * Origin pacing applies to the real network transport and is skipped for
+ * test seams unless explicitly opted into. Clients materialize the default
+ * fetch (`options.fetch ?? globalThis.fetch`), so a materialized
+ * globalThis.fetch must still pace — only a genuinely injected transport
+ * (fixture, curl) counts as a seam.
+ */
 export function shouldPace(options) {
   if (options.pace !== undefined) return options.pace;
-  return options.fetch === undefined;
+  return options.fetch === undefined || options.fetch === globalThis.fetch;
 }
 
 export function assertOk(response, operation) {
@@ -72,14 +81,14 @@ function originOf(url) {
 /**
  * GET a URL and parse the body as JSON, with retries and hard errors that
  * name the operation. `options`: { fetch, headers, timeout, retry, signal,
- * pace, gapMs, allowedStatus } — statuses listed in allowedStatus (e.g.
+ * pace, gapMs, paceKey, allowedStatus } — statuses listed in allowedStatus (e.g.
  * 404/410 for sitemap-lagged delistings) return undefined instead of
  * throwing, letting callers skip dead items without aborting a walk.
  */
 export async function getJson(url, options = {}) {
-  const { fetch, headers, timeout, retry, signal, gapMs, allowedStatus } = options;
+  const { fetch, headers, timeout, retry, signal, gapMs, allowedStatus, paceKey } = options;
   if (shouldPace(options)) {
-    await paceOrigin(originOf(url), gapMs);
+    await paceOrigin(originOf(url), gapMs, defaultClock, paceKey);
   }
   const response = await fetchWithRetry(url, {
     fetch,
@@ -101,9 +110,9 @@ export async function getJson(url, options = {}) {
  * `options`: { fetch, headers, timeout, retry, signal, pace, gapMs }.
  */
 export async function getText(url, options = {}) {
-  const { fetch, headers, timeout, retry, signal, gapMs } = options;
+  const { fetch, headers, timeout, retry, signal, gapMs, paceKey } = options;
   if (shouldPace(options)) {
-    await paceOrigin(originOf(url), gapMs);
+    await paceOrigin(originOf(url), gapMs, defaultClock, paceKey);
   }
   const response = await fetchWithRetry(url, {
     fetch,

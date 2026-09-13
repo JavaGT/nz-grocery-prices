@@ -15,6 +15,13 @@ import { buildObservation, toCents } from "./observation.js";
 
 const DEFAULT_LIMIT = 250;
 
+/**
+ * All Shopify requests in one process share this pace chain: Shopify's
+ * shared edge throttles per client IP across ALL its stores, so per-origin
+ * pacing alone never rate-limits a multi-store sweep.
+ */
+const SHOPIFY_PACE_KEY = "platform:shopify";
+
 /** Pure: extract the products array from a products.json payload. */
 export function parseShopifyProducts(json) {
   return Array.isArray(json?.products) ? json.products : [];
@@ -106,6 +113,7 @@ export class ShopifyCatalogClient {
       headers: this.headers,
       timeout: this.#timeout,
       retry: this.#retry,
+      paceKey: SHOPIFY_PACE_KEY,
       operation: `shopify ${path} page ${page}`,
     });
   }
@@ -131,6 +139,7 @@ export class ShopifyCatalogClient {
       headers: this.headers,
       timeout: this.#timeout,
       retry: this.#retry,
+      paceKey: SHOPIFY_PACE_KEY,
       operation: "shopify /collections.json",
     }).then((json) => (Array.isArray(json?.collections) ? json.collections : []));
   }

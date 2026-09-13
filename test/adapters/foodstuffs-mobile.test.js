@@ -183,6 +183,31 @@ describe("MobileFoodstuffsClient", () => {
     await assert.rejects(() => client.listStores(), /Mobile guest auth failed/);
   });
 
+  it("re-authenticates after a 401 invalidates the cached guest token", async () => {
+    const logins = [];
+    let bearerSeen;
+    const fetch = async (url, init) => {
+      if (String(url).includes("/mobile/user/login/guest")) {
+        logins.push(1);
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ access_token: `token-${logins.length}`, expires_in: 3600 }),
+        };
+      }
+      bearerSeen = init?.headers?.authorization;
+      if (bearerSeen === "Bearer token-1") {
+        return { ok: false, status: 401, statusText: "Unauthorized" };
+      }
+      return { ok: true, status: 200, json: async () => ({ stores: [store] }) };
+    };
+    const client = new MobileFoodstuffsClient({ fetch, retryBackoffMs: 1 });
+    await assert.rejects(() => client.listStores(), /failed: 401/);
+    await client.listStores();
+    assert.equal(logins.length, 2, "the 401 must drop the cached token so the next call logs in again");
+    assert.equal(bearerSeen, "Bearer token-2", "the next call must present the fresh token");
+  });
+
   it("throws when auth returns no access_token", async () => {
     const fetch = async () => ({
       ok: true,

@@ -221,6 +221,15 @@ export class MobileFoodstuffsClient {
           const error = new Error(
             `Mobile request ${path} failed: ${response.status} ${response.statusText}`,
           );
+          if (response.status === 401) {
+            // The cached guest token was rejected server-side (revoked or
+            // rotated). Drop it so the next call re-authenticates instead of
+            // replaying the stale token until process restart. This call
+            // still fails fast: 401 is deterministic and marked
+            // nonRetryable below.
+            this.#accessToken = null;
+            this.#expiresAt = 0;
+          }
           // Mark only a deterministic 4xx (never 429/5xx): it answers the
           // same way every attempt, so the catch below fails fast and the
           // breadth walker refuses to requeue the page. An exhausted 5xx

@@ -1,4 +1,5 @@
 import {
+  canonicalPair,
   findGtinMatches,
   findSourceIdMatches,
   findFuzzyCandidates,
@@ -17,7 +18,18 @@ export class MatchingOrchestrator {
   runAutoMatches() {
     const gtinPairs = findGtinMatches(this.#products);
     const sourceIdPairs = findSourceIdMatches(this.#products);
-    return this.#persistMatches([...gtinPairs, ...sourceIdPairs]);
+    // #77 decision (a): when both identity finders produce the SAME pair,
+    // GTIN wins explicitly — barcode identity is retailer-independent, and
+    // precedence used to fall out of array order: the source-ID pair was
+    // applied last, so the stored method/confidence flipped on every run
+    // where the two evidences co-existed.
+    const gtinPairKeys = new Set(
+      gtinPairs.map((p) => canonicalPair(p.productAId, p.productBId).join('\u0000')),
+    );
+    const dedupedSourceIdPairs = sourceIdPairs.filter(
+      (p) => !gtinPairKeys.has(canonicalPair(p.productAId, p.productBId).join('\u0000')),
+    );
+    return this.#persistMatches([...gtinPairs, ...dedupedSourceIdPairs]);
   }
 
   runFuzzyCandidates(options = {}) {

@@ -72,6 +72,40 @@ describe('MatchingOrchestrator', () => {
     }
   });
 
+  it('when GTIN and source-ID find the same pair, GTIN wins — not array order (#77)', () => {
+    const { appDb, dir } = setup();
+    try {
+      // Both identity evidences co-exist on one pair. Pre-#77 the
+      // source-ID pair was applied last and flipped the stored method on
+      // every run where both finders fired.
+      const products = [
+        product({
+          id: 'paknsave:1', gtin: '9412345678901', source_id: 'FS123',
+          retailer_id: 'paknsave',
+        }),
+        product({
+          id: 'newworld:1', gtin: '9412345678901', source_id: 'FS123',
+          retailer_id: 'newworld',
+        }),
+      ];
+      const orch = new MatchingOrchestrator(appDb, products);
+      const result = orch.runAutoMatches();
+
+      assert.equal(result.inserted, 1);
+      const r2 = orch.runAutoMatches();
+      assert.equal(r2.inserted, 0, 're-run must not churn the pair');
+      assert.equal(r2.skipped, 1);
+
+      const pairs = appDb.getMatchPairs();
+      assert.equal(pairs.length, 1);
+      assert.equal(pairs[0].match_method, 'auto_gtin', 'GTIN precedence is explicit');
+      assert.equal(pairs[0].review_state, 'confirmed');
+    } finally {
+      appDb.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('runFuzzyCandidates persists candidates as review_state candidate', () => {
     const { appDb, dir } = setup();
     try {

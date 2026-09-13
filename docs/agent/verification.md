@@ -31,8 +31,10 @@ No ESLint or TypeScript compiler exists. `npm run check` is the type gate.
 | `scripts/foodstuffs-mobile-breadth.js`, `scripts/freshchoice-breadth.js` | `node --test test/foodstuffs-mobile-breadth.test.js test/freshchoice-breadth.test.js` |
 | `scripts/lib/breadth-helpers.js` (shared breadth helpers, discovery TTL) | `node --test test/breadth-helpers.test.js` |
 | `scripts/purge-breadth-archive.js` (one-shot archive purge) | `node --test test/purge-breadth-archive.test.js` |
+| `scripts/retailers-nightly.js` (non-grocery rotation orchestrator) | `node --test test/retailers-nightly.test.js` |
 | `scripts/breadth-pilot-nightly.sh` | `sh -n scripts/breadth-pilot-nightly.sh` |
 | `scripts/breadth-report.js` | `node --test test/breadth-report.test.js` |
+| `retailers/_lib/http.js` (per-origin pacing), `retailers/_lib/curl-transport.js` | `node --test test/retailers/http-pacing.test.js` |
 | `src/archive.js`, `src/analytics.js` | `node --test test/archive.test.js test/analytics.test.js` |
 | `src/index.js` + `.d.ts` public surface | `node --test test/types-surface.test.js`; `npm run pack:check` after any package.json change |
 | `src/repository.js` writer/load/repair | `node --test test/repository-writer.test.js test/repository-load.test.js test/repository-repair.test.js` |

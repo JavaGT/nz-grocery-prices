@@ -136,6 +136,32 @@ test('caches per retailer', async () => {
   assert.deepEqual(bodyOf(ww).advertised.map(d => d.priceContext.retailerId), ['woolworths']);
 });
 
+test('a second retailer computation does not evict the first universe (#57)', async () => {
+  const h = makeHandlers({ dealsCacheTtlMs: 60_000 });
+  await h.handlers.listDeals({ query: { retailer: 'paknsave' }, clock: h.now });
+  await h.handlers.listDeals({ query: { retailer: 'woolworths' }, clock: h.now });
+  await h.handlers.listDeals({ query: { retailer: 'paknsave' }, clock: h.now });
+  assert.equal(h.calls(), 2, 'returning to paknsave must hit the still-fresh universe');
+});
+
+test('cache stays bounded: the oldest universe is evicted past the cap', async () => {
+  const h = makeHandlers({ dealsCacheTtlMs: 600_000 });
+  for (const retailer of ['a', 'b', 'c', 'd', 'e', 'f']) {
+    await h.handlers.listDeals({ query: { retailer }, clock: h.now });
+    h.advance(1);
+  }
+  // Six universes computed; the cap keeps the freshest four. Re-requesting
+  // the two oldest must recompute; the two most recent must still hit.
+  const callsAfterFill = h.calls();
+  assert.equal(callsAfterFill, 6);
+  await h.handlers.listDeals({ query: { retailer: 'a' }, clock: h.now });
+  await h.handlers.listDeals({ query: { retailer: 'b' }, clock: h.now });
+  assert.equal(h.calls(), 8, 'a and b were evicted (oldest) and recompute');
+  await h.handlers.listDeals({ query: { retailer: 'e' }, clock: h.now });
+  await h.handlers.listDeals({ query: { retailer: 'f' }, clock: h.now });
+  assert.equal(h.calls(), 8, 'e and f are the freshest and still cached');
+});
+
 test('filter and limit still apply to cached results', async () => {
   const h = makeHandlers({ dealsCacheTtlMs: 60_000 });
   const all = bodyOf(await h.handlers.listDeals({ query: {}, clock: h.now }));

@@ -469,6 +469,12 @@ export function createPublicHandlers({ getDb, appDb, auth, clock, startedAt, que
   // request recomputes. If dbSignature changes mid-flight, the stale
   // computation finishes unused and a fresh one starts.
   const dealsCache = new Map();
+  // Memory bound for cached universes (#57): each holds ~90 days of shaped
+  // deals, so the cache is capped — but the cap must evict the OLDEST
+  // universe, not all of them. The old clear-before-set made this Map
+  // single-slot: a per-retailer rotation (per-store pages, the nightly
+  // retailer sweep) refetched the universe it had just evicted.
+  const DEALS_CACHE_MAX_ENTRIES = 4;
   const pendingDealsCompute = new Map();
 
   async function computeDealsUniverse(retailer, key, now, sig) {
@@ -542,8 +548,24 @@ export function createPublicHandlers({ getDb, appDb, auth, clock, startedAt, que
       suspectCount,
       archiveFreshness: { totalStores: storeCounts?.total || 0, storesWithData: storesWithOffers?.c || 0 },
     };
-    dealsCache.clear();
+    // Store without evicting other fresh universes (#57): prune expired
+    // entries, then the oldest universes past the cap. TTL-0 (disabled)
+    // still never serves a hit — the prune drops entries immediately.
     dealsCache.set(key, entry);
+    for (const [k, hit] of dealsCache) {
+      if (now - hit.computedAt >= dealsCacheTtlMs) dealsCache.delete(k);
+    }
+    while (dealsCache.size > DEALS_CACHE_MAX_ENTRIES) {
+      let oldestKey = null;
+      let oldestAt = Infinity;
+      for (const [k, hit] of dealsCache) {
+        if (hit.computedAt < oldestAt) {
+          oldestAt = hit.computedAt;
+          oldestKey = k;
+        }
+      }
+      dealsCache.delete(oldestKey);
+    }
     return entry;
   }
 

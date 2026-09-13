@@ -121,6 +121,7 @@ body {
   cursor: pointer;
   transition: background 0.15s;
   font-family: var(--font);
+  text-decoration: none;
 }
 .bnav-btn .bnav-icon { font-size: 18px; line-height: 1; }
 .bnav-btn.active { background: var(--lime); color: #1c2922; }

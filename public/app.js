@@ -32,13 +32,15 @@ function init() {
       className: 'nav-link',
       href: `#${item.id}`,
       dataset: { view: item.id },
-      'aria-current': 'page',
     });
     a.innerHTML = `<span class="nav-icon">${item.icon}</span><span class="nav-label">${item.label}</span>`;
     sidebar.appendChild(a);
 
-    const b = el('button', {
+    // Real links, not buttons: middle-click/new-tab must work, and screen
+    // readers should hear navigation, not an action.
+    const b = el('a', {
       className: 'bnav-btn',
+      href: `#${item.id}`,
       dataset: { view: item.id },
       'aria-label': item.label,
     });
@@ -66,12 +68,18 @@ function route(main) {
     currentCleanup = null;
   }
 
-  document.querySelectorAll('.nav-link').forEach(link => {
-    link.classList.toggle('active', link.dataset.view === viewName);
-  });
-  document.querySelectorAll('.bnav-btn').forEach(btn => {
-    btn.classList.toggle('active', btn.dataset.view === viewName);
-  });
+  // aria-current must track the active view — all five links claiming
+  // "current page" tells screen-reader users nothing.
+  const setActive = (selector) => {
+    document.querySelectorAll(selector).forEach(node => {
+      const active = node.dataset.view === viewName;
+      node.classList.toggle('active', active);
+      if (active) node.setAttribute('aria-current', 'page');
+      else node.removeAttribute('aria-current');
+    });
+  };
+  setActive('.nav-link');
+  setActive('.bnav-btn');
 
   switch (viewName) {
     case 'deals':

@@ -53,6 +53,7 @@ export class FakeNode {
   }
   setAttribute(k, v) { this.attrs[k] = String(v); }
   getAttribute(k) { return this.attrs[k]; }
+  removeAttribute(k) { delete this.attrs[k]; }
   addEventListener(type, fn) {
     if (!this.listeners.has(type)) this.listeners.set(type, []);
     this.listeners.get(type).push(fn);
@@ -80,15 +81,23 @@ export class FakeNode {
 }
 
 export const docListeners = new Map();
+export const winListeners = new Map();
 
 export function installFakeDom() {
   globalThis.Node = FakeNode;
   globalThis.document = {
-    createElement: tag => new FakeNode(tag),
+    createElement: tag => new FakeNode(tag.toUpperCase()),
     createTextNode: text => { const n = new FakeNode('#text'); n.attrs.text = text; return n; },
     body: new FakeNode('body'),
     cookie: '',
     getElementById: id => findById(document.body, id),
+    // Only class selectors are needed by the modules under test (.nav-link).
+    querySelectorAll: sel => {
+      const m = /^\.([\w-]+)$/.exec(sel);
+      const hits = [];
+      if (m) walk(document.body, n => { if (n.classList?.contains(m[1])) hits.push(n); });
+      return hits;
+    },
     addEventListener: (type, fn) => {
       if (!docListeners.has(type)) docListeners.set(type, []);
       docListeners.get(type).push(fn);
@@ -103,10 +112,36 @@ export function installFakeDom() {
   return globalThis.document;
 }
 
+// Window stub for modules that listen for hashchange / auth:required.
+// location is a plain object — tests mutate .hash directly and then dispatch
+// 'hashchange' through the captured listeners (no automatic navigation).
+export function installFakeWindow(initialHash = '#deals') {
+  globalThis.location = { hash: initialHash };
+  globalThis.window = {
+    addEventListener: (type, fn) => {
+      if (!winListeners.has(type)) winListeners.set(type, []);
+      winListeners.get(type).push(fn);
+    },
+    removeEventListener: (type, fn) => {
+      const list = winListeners.get(type);
+      if (!list) return;
+      const i = list.indexOf(fn);
+      if (i >= 0) list.splice(i, 1);
+    },
+    dispatchEvent() {},
+  };
+  return globalThis.window;
+}
+
+export function fireWindow(type, event = {}) {
+  for (const fn of [...(winListeners.get(type) || [])]) fn({ type, ...event });
+}
+
 // Per-test reset: detach everything the previous test attached.
 export function resetFakeDom() {
   document.body.children.length = 0;
   docListeners.clear();
+  winListeners.clear();
 }
 
 export function walk(node, fn) {

@@ -107,7 +107,7 @@ function renderAuthForm(api, onSuccess) {
       }
       onSuccess();
     } catch (err) {
-      errorEl.textContent = err.data?.error || 'Invalid credentials';
+      errorEl.textContent = err.message || 'Invalid credentials';
       errorEl.classList.remove('hide');
     } finally {
       submitBtn.disabled = false;

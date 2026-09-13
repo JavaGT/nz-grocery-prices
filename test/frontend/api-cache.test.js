@@ -106,3 +106,28 @@ describe('api GET cache', () => {
     assert.equal(calls.length, total + 1);
   });
 });
+
+describe('non-2xx error contract (#13)', () => {
+  it('carries the server error message, not "[object Object]"', async () => {
+    stubFetch(() => ({
+      ok: false,
+      status: 409,
+      statusText: 'Conflict',
+      json: async () => ({ error: { code: 'DUPLICATE_SEARCH', message: 'You already saved this search.' } }),
+    }));
+    await assert.rejects(
+      () => api.saveSearch({ name: 'x', queryText: 'y' }),
+      (err) => err.status === 409
+        && err.message === 'You already saved this search.'
+        && err.data?.error?.code === 'DUPLICATE_SEARCH',
+    );
+  });
+
+  it('falls back to statusText when the body is not the error envelope', async () => {
+    stubFetch(() => ({ ok: false, status: 502, statusText: 'Bad Gateway', json: async () => { throw new Error('no body'); } }));
+    await assert.rejects(
+      () => api.products({ limit: 1 }),
+      (err) => err.status === 502 && err.message === 'Bad Gateway',
+    );
+  });
+});

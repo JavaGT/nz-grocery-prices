@@ -42,7 +42,7 @@ export function renderSaved(container, api) {
           load();
         } catch (err) {
           const msg = qs('.save-search-error', form);
-          if (msg) msg.textContent = err.data?.error || 'Could not save search.';
+          if (msg) msg.textContent = err.message || 'Could not save search.';
         }
       }
     });

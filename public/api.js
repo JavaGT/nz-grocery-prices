@@ -93,7 +93,9 @@ async function request(path, opts = {}) {
         }
         let data = null;
         try { data = await res.json(); } catch {}
-        throw new ApiError(res.statusText, res.status, data);
+        // Server errors are { error: { code, message } } (#13): carry the
+        // human message so views never render "[object Object]".
+        throw new ApiError(data?.error?.message || res.statusText, res.status, data);
       }
 
       return res.status === 204 ? null : await res.json();

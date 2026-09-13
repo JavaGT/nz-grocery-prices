@@ -17,3 +17,6 @@ public-dist/
 
 # breadth nightly run/health logs (machine-local)
 data/logs/
+# retailers-nightly rotation cursor + per-slug snapshots (machine-local)
+data/state/
+data/non-grocery/

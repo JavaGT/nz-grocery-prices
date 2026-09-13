@@ -1,0 +1,271 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { mkdtemp, readFile, readdir, rm, writeFile, mkdir } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+const {
+  listRoster,
+  planBatch,
+  classifyCollect,
+  runRetailersNightly,
+  runIdFor,
+  streakFromSummaries,
+} = await import("../scripts/retailers-nightly.js");
+
+async function makeRosterDir(slugs) {
+  const dir = await mkdtemp(join(tmpdir(), "retailers-roster-"));
+  for (const slug of slugs) {
+    await mkdir(join(dir, slug), { recursive: true });
+    await writeFile(join(dir, slug, "collect.js"), "// fake\n", "utf8");
+  }
+  return dir;
+}
+
+function fakeCollect(results) {
+  const calls = [];
+  return {
+    calls,
+    collectSlug: async (slug, ctx) => {
+      calls.push({ slug, ctx });
+      return results[slug] ?? { exitCode: 0, stdout: `wrote 5 observations (0 rejected) to x` };
+    },
+  };
+}
+
+test("listRoster keeps only collect.js folders, sorted, excluding _lib and dotdirs", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "retailers-roster-"));
+  try {
+    for (const slug of ["zara-nz", "animates", "briscoes"]) {
+      await mkdir(join(dir, slug), { recursive: true });
+      await writeFile(join(dir, slug, "collect.js"), "// x\n", "utf8");
+    }
+    await mkdir(join(dir, "_lib"), { recursive: true });
+    await writeFile(join(dir, "_lib", "runner.js"), "// x\n", "utf8");
+    await mkdir(join(dir, "no-collect"), { recursive: true });
+    await mkdir(join(dir, ".hidden"), { recursive: true });
+    assert.deepEqual(listRoster(dir), ["animates", "briscoes", "zara-nz"]);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("planBatch slices from the cursor, wraps, and caps at the roster size", () => {
+  const slugs = ["a", "b", "c", "d", "e"];
+  assert.deepEqual(planBatch(slugs, 0, 2), { from: 0, window: ["a", "b"], nextCursor: 2 });
+  assert.deepEqual(planBatch(slugs, 3, 2), { from: 3, window: ["d", "e"], nextCursor: 0 });
+  assert.deepEqual(planBatch(slugs, 4, 2), { from: 4, window: ["e", "a"], nextCursor: 1 });
+  // Batch larger than the roster visits every slug exactly once.
+  assert.deepEqual(planBatch(slugs, 7, 99), { from: 2, window: ["c", "d", "e", "a", "b"], nextCursor: 2 });
+  assert.deepEqual(planBatch([], 0, 10), { from: 0, window: [], nextCursor: 0 });
+});
+
+test("classifyCollect separates ok / empty / timeout / failed", () => {
+  assert.deepEqual(
+    classifyCollect({ exitCode: 0, stdout: "jb-hifi: wrote 10 observations (2 rejected) to x" }),
+    { outcome: "ok", observations: 10, rejected: 2 },
+  );
+  assert.deepEqual(
+    classifyCollect({ exitCode: 1, stdout: "x: collection produced zero valid observations" }),
+    { outcome: "empty", observations: 0, rejected: null },
+  );
+  assert.deepEqual(classifyCollect({ exitCode: null, stdout: "", timedOut: true }), {
+    outcome: "timeout",
+    observations: null,
+    rejected: null,
+  });
+  assert.deepEqual(classifyCollect({ exitCode: 1, stdout: "TypeError: boom" }), {
+    outcome: "failed",
+    observations: null,
+    rejected: null,
+  });
+});
+
+test("runIdFor shifts UTC to the NZ calendar day", () => {
+  assert.equal(runIdFor(new Date("2026-09-13T22:30:00Z")), "2026-09-14-1030");
+  assert.equal(runIdFor(new Date("2026-09-12T23:05:00Z")), "2026-09-13-1105");
+});
+
+test("streakFromSummaries counts consecutive healthy runs backward", () => {
+  const line = (phase, healthy) => JSON.stringify({ phase, healthy });
+  assert.equal(
+    streakFromSummaries([
+      line("collect"),
+      line("summary", true),
+      line("collect"),
+      line("summary", false),
+      line("summary", true),
+    ]),
+    1,
+  );
+  assert.equal(streakFromSummaries([line("summary", true), line("summary", true)]), 2);
+  assert.equal(streakFromSummaries([]), 0);
+});
+
+test("nightly rotation: batch window, health lines, cursor advance, streak across runs", async () => {
+  const rosterSlugs = ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j"];
+  const retailersDir = await makeRosterDir(rosterSlugs);
+  const work = await mkdtemp(join(tmpdir(), "retailers-nightly-"));
+  try {
+    const paths = {
+      retailersDir,
+      archiveDir: join(work, "non-grocery"),
+      combinedArchive: join(work, "non-grocery.jsonl"),
+      stateFile: join(work, "state", "cursor"),
+      healthLog: join(work, "logs", "health.jsonl"),
+      runLog: join(work, "logs", "run.log"),
+    };
+
+    // Run 1: 6 ok, 1 empty, 1 failed over the first 8 slugs → 6/8 = 0.75
+    // < 0.8 floor → unhealthy, streak 0. Cursor must advance 0 → 8.
+    const first = fakeCollect({
+      c: { exitCode: 1, stdout: "x: collection produced zero valid observations" },
+      g: { exitCode: 1, stdout: "TypeError: boom" },
+    });
+    const imported1 = [];
+    const summary1 = await runRetailersNightly({
+      ...paths,
+      batch: 8,
+      catchupDelayS: 0,
+      sleep: async () => {},
+      collectSlug: first.collectSlug,
+      importSlug: async (slug) => {
+        imported1.push(slug);
+        return 3;
+      },
+    });
+    assert.equal(summary1.phase, "summary");
+    assert.equal(summary1.attempted, 8);
+    assert.equal(summary1.ok, 6);
+    assert.equal(summary1.empty, 1);
+    assert.equal(summary1.failed, 1);
+    assert.equal(summary1.healthy, false);
+    assert.equal(summary1.streak, 0);
+    assert.equal(summary1.retried, 1, "the failed slug gets exactly one catch-up retry");
+    assert.equal(summary1.healed, 0, "the fake keeps failing g on retry");
+    assert.equal(summary1.batchFrom, 0);
+    assert.equal(summary1.batchTo, 8);
+    assert.equal(summary1.appended, 21, "6 ok + 1 empty snapshots import (empty appends 0)");
+    assert.deepEqual(imported1.slice().sort(), ["a", "b", "c", "d", "e", "f", "h"]);
+    assert.equal(await readFile(paths.stateFile, "utf8"), "8\n");
+
+    // Health log: one collect line per attempt (the retry appends a second
+    // g line — last line per slug is the verdict), no import line for the
+    // failed slug, and the run's summary line last.
+    const lines1 = (await readFile(paths.healthLog, "utf8")).trim().split("\n").map(JSON.parse);
+    assert.equal(lines1.filter((e) => e.phase === "collect").length, 9);
+    const gLines = lines1.filter((e) => e.phase === "collect" && e.slug === "g");
+    assert.equal(gLines.length, 2);
+    assert.match(gLines[0].detail, /TypeError: boom/, "failed lines carry an output tail");
+    assert.equal(lines1.filter((e) => e.phase === "import").length, 7);
+    assert.equal(lines1.at(-1).phase, "summary");
+
+    // Run 2: all healthy on the wrapped window (i, j, a, …) → streak 1.
+    const second = fakeCollect({});
+    const summary2 = await runRetailersNightly({
+      ...paths,
+      batch: 8,
+      catchupDelayS: 0,
+      sleep: async () => {},
+      collectSlug: second.collectSlug,
+      importSlug: async () => 2,
+    });
+    assert.equal(summary2.healthy, true);
+    assert.equal(summary2.streak, 1);
+    assert.equal(summary2.batchFrom, 8);
+    assert.equal(summary2.batchTo, 6);
+    const secondSlugs = second.calls.map((c) => c.slug);
+    assert.deepEqual(secondSlugs.slice(0, 2), ["i", "j"]);
+    assert.deepEqual(secondSlugs.slice(2), ["a", "b", "c", "d", "e", "f"]);
+
+    // Override mode: explicit slugs run without touching the rotation cursor.
+    const override = fakeCollect({});
+    const summary3 = await runRetailersNightly({
+      ...paths,
+      slugsOverride: ["a"],
+      catchupDelayS: 0,
+      sleep: async () => {},
+      collectSlug: override.collectSlug,
+      importSlug: async () => 1,
+    });
+    assert.equal(summary3.rotation, false);
+    assert.equal(summary3.batchFrom, null);
+    assert.equal(await readFile(paths.stateFile, "utf8"), "6\n", "cursor untouched by override run");
+
+    const runLogText = await readFile(paths.runLog, "utf8");
+    assert.match(runLogText, /=== retailers-nightly start .* runId=\d{4}-\d{2}-\d{2}-\d{4}/);
+    assert.match(runLogText, /=== retailers-nightly catch-up: retrying: g after 0s cooldown/);
+    assert.match(runLogText, /=== retailers-nightly done overall=0 streak=1\/3 ok=8\/8/);
+    assert.match(runLogText, /--- g failed/);
+  } finally {
+    await rm(retailersDir, { recursive: true, force: true });
+    await rm(work, { recursive: true, force: true });
+  }
+});
+
+test("catch-up retry heals a transient failure and counts the night healthy", async () => {
+  const retailersDir = await makeRosterDir(["a", "b"]);
+  const work = await mkdtemp(join(tmpdir(), "retailers-nightly-heal-"));
+  try {
+    let aCalls = 0;
+    const imported = [];
+    const summary = await runRetailersNightly({
+      retailersDir,
+      archiveDir: join(work, "non-grocery"),
+      combinedArchive: join(work, "non-grocery.jsonl"),
+      stateFile: join(work, "state", "cursor"),
+      healthLog: join(work, "logs", "health.jsonl"),
+      runLog: join(work, "logs", "run.log"),
+      batch: 5,
+      catchupDelayS: 0,
+      sleep: async (ms) => {
+        assert.equal(ms, 0);
+      },
+      collectSlug: async (slug) => {
+        if (slug === "a" && (aCalls += 1) === 1) {
+          return { exitCode: 1, stdout: "Error: shopify /products.json page 1 failed: 429" };
+        }
+        return { exitCode: 0, stdout: "wrote 7 observations (0 rejected)" };
+      },
+      importSlug: async (slug) => {
+        imported.push(slug);
+        return 1;
+      },
+    });
+    assert.equal(summary.healthy, true, "a healed retry makes the night healthy");
+    assert.equal(summary.ok, 2);
+    assert.equal(summary.retried, 1);
+    assert.equal(summary.healed, 1);
+    assert.deepEqual(imported.slice().sort(), ["a", "b"], "healed slug still imports");
+    const runLogText = await readFile(join(work, "logs", "run.log"), "utf8");
+    assert.match(runLogText, /--- a healed ok/);
+    assert.match(runLogText, /done overall=0 streak=1\/3 ok=2\/2/);
+  } finally {
+    await rm(retailersDir, { recursive: true, force: true });
+    await rm(work, { recursive: true, force: true });
+  }
+});
+
+test("dry run plans the window without collecting, logging, or moving the cursor", async () => {
+  const retailersDir = await makeRosterDir(["a", "b", "c"]);
+  const work = await mkdtemp(join(tmpdir(), "retailers-nightly-dry-"));
+  try {
+    const plan = await runRetailersNightly({
+      retailersDir,
+      archiveDir: join(work, "non-grocery"),
+      combinedArchive: join(work, "non-grocery.jsonl"),
+      stateFile: join(work, "state", "cursor"),
+      healthLog: join(work, "logs", "health.jsonl"),
+      runLog: join(work, "logs", "run.log"),
+      batch: 2,
+      dryRun: true,
+    });
+    assert.equal(plan.dryRun, true);
+    assert.deepEqual(plan.window, ["a", "b"]);
+    assert.equal(plan.nextCursor, 2);
+    assert.deepEqual(await readdir(work), []);
+  } finally {
+    await rm(retailersDir, { recursive: true, force: true });
+    await rm(work, { recursive: true, force: true });
+  }
+});

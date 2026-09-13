@@ -57,6 +57,7 @@
     "archive:local": "sh scripts/archive-daily-local.sh",
     "breadth:nightly": "sh scripts/breadth-pilot-nightly.sh",
     "breadth:report": "node scripts/breadth-report.js",
+    "retailers:nightly": "node scripts/retailers-nightly.js",
     "start": "node src/app/server.js",
     "bench": "node tools/bench-server.js --reps 20",
     "build:assets": "node tools/build-assets.js",

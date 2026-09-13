@@ -751,6 +751,14 @@ describe("crawlStore (mobile)", () => {
     });
     assert.equal(result.budgetExhausted, true);
     assert.ok(warnings.some((msg) => msg.includes("budget")));
+    // #78 item 3: pages the budget cut short are named, not dropped — every
+    // never-crawled path is recorded incomplete with reason "budget-stop".
+    assert.equal(result.incompleteCoverage, true);
+    assert.ok(result.incompleteNodes.length > 0, "carried pages must be recorded");
+    assert.ok(
+      result.incompleteNodes.every((node) => node.reason === "budget-stop"),
+      `unexpected reasons: ${result.incompleteNodes.map((n) => n.reason).join(", ")}`,
+    );
   });
 
   it("requeues a failed page and completes the category on retry", async () => {

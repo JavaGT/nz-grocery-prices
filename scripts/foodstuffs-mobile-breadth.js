@@ -382,9 +382,11 @@ export async function crawlStore({
    */
   async function runWave(thunks) {
     const granted = claimBudget(thunks.length);
-    if (granted <= 0) return { spawned: [], carried: thunks, budgetStop: true };
+    if (granted <= 0) {
+      return { spawned: [], carried: thunks, failed: [], budgetStop: true };
+    }
     const batch = thunks.slice(0, granted);
-    const carried = thunks.slice(granted);
+    const carried = [...thunks.slice(granted)];
 
     const settled = await Promise.allSettled(
       batch.map((thunk) =>
@@ -404,8 +406,15 @@ export async function crawlStore({
     for (const [index, result] of settled.entries()) {
       const thunk = batch[index];
       if (result.status === "rejected") {
-        if (result.reason?.code === "EBREADTHBUDGET") budgetStop = true;
-        else failed.push({ thunk, error: result.reason });
+        if (result.reason?.code === "EBREADTHBUDGET") {
+          budgetStop = true;
+          // The page never ran (budget refused mid-wave): carry it like the
+          // ungranted pages so the budget-stop accounting names it, instead
+          // of dropping it from the summary entirely.
+          carried.push(thunk);
+        } else {
+          failed.push({ thunk, error: result.reason });
+        }
         consecutiveFailures += 1;
         warn(
           `${thunk.id} failed: ${result.reason?.message ?? String(result.reason)}`,
@@ -624,7 +633,29 @@ export async function crawlStore({
     const wave = await runWave(pending);
     if (wave.budgetStop) {
       budgetExhausted = true;
-      warn("request budget exhausted before the catalogue was fully crawled");
+      // The run ends here, so pages the budget cut short — ungranted pages,
+      // mid-wave budget refusals, and this wave's failures — must be named
+      // in the summary instead of silently vanishing: they can neither be
+      // requeued nor retried after the break.
+      for (const thunk of wave.carried ?? []) {
+        incompleteNodes.push({
+          path: thunk.categoryPath.join("/"),
+          depth: thunk.categoryPath.length - 1,
+          reason: "budget-stop",
+        });
+      }
+      for (const { thunk, error } of wave.failed ?? []) {
+        incompleteNodes.push({
+          path: thunk.categoryPath.join("/"),
+          depth: thunk.categoryPath.length - 1,
+          reason: "page-failed-at-budget-stop",
+          error: error?.message ?? String(error),
+        });
+      }
+      warn(
+        `request budget exhausted before the catalogue was fully crawled — ` +
+          `${(wave.carried ?? []).length + (wave.failed ?? []).length} page(s) not crawled`,
+      );
       break;
     }
     if (wave.circuitOpen) {

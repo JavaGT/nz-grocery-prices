@@ -150,3 +150,37 @@ test("collectProducts walks until a short page and dedupes by product id", async
   const ids = observations.map((o) => o.product.id).sort();
   assert.deepEqual(ids, ["shopexample:3002", "shopexample:9001"].sort());
 });
+
+test("the client paces the default transport through the shared platform chain", async () => {
+  // No fetch injected: the client materializes globalThis.fetch, which the
+  // #82 review requires to ride the platform:shopify chain, not skip pacing.
+  const realFetch = globalThis.fetch;
+  const seen = [];
+  globalThis.fetch = async (url) => {
+    seen.push(String(url));
+    return {
+      ok: true,
+      status: 200,
+      headers: { get: () => undefined },
+      json: async () => ({ products: [] }),
+    };
+  };
+  try {
+    const a = new ShopifyCatalogClient({ slug: "chain-a", origin: "https://chain-a.example" });
+    const b = new ShopifyCatalogClient({ slug: "chain-b", origin: "https://chain-b.example" });
+    const started = Date.now();
+    await a.listProducts();
+    const first = Date.now() - started;
+    const startedSecond = Date.now();
+    await b.listProducts();
+    const second = Date.now() - startedSecond;
+    assert.equal(seen.length, 2);
+    assert.ok(first < 250, `first call on a fresh chain waited ${first}ms`);
+    assert.ok(
+      second >= 400,
+      `second origin waited only ${second}ms — origins are not sharing the platform chain`,
+    );
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});

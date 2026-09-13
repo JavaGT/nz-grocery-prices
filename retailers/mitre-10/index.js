@@ -83,6 +83,11 @@ export async function fetchProductDetail(code, options = {}) {
     headers: { "user-agent": options.userAgent },
     timeout: options.timeout,
     retry: options.retry,
+    // 200 detail fetches per run leave no room for the default 500ms gap
+    // inside the nightly's 180s child timeout (measured ~470ms unpaced
+    // round-trips, 93.7s/run — see #82 review): 400ms keeps the sweep
+    // paced above its natural latency-bound rate without blowing budget.
+    gapMs: options.gapMs ?? 400,
     operation: `mitre-10 occ ${code}`,
     allowedStatus: [404, 410],
   });

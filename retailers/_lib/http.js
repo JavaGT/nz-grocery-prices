@@ -104,11 +104,8 @@ export async function getJson(url, options = {}) {
   return parseJsonResponse(response, options.operation ?? url.toString());
 }
 
-/** GET a URL as text (HTML grids, JSONP, anything not-quite-JSON). */
-/**
- * GET a URL as text (HTML grids, JSONP, anything not-quite-JSON).
- * `options`: { fetch, headers, timeout, retry, signal, pace, gapMs }.
- */
+/** GET a URL as text (HTML grids, JSONP, anything not-quite-JSON).
+ * `options`: { fetch, headers, timeout, retry, signal, pace, gapMs }. */
 export async function getText(url, options = {}) {
   const { fetch, headers, timeout, retry, signal, gapMs, paceKey } = options;
   if (shouldPace(options)) {

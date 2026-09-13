@@ -132,6 +132,32 @@ test("failed health detail keeps the error tail so status codes survive truncati
   }
 });
 
+test("failed health detail without an Error token falls back to the output tail", async () => {
+  const retailersDir = await makeRosterDir(["opaque"]);
+  const work = await mkdtemp(join(tmpdir(), "retailers-detail-fallback-"));
+  try {
+    const stdout = "x".repeat(120) + " no error token here, just noise ending at the tail";
+    const summary = await runRetailersNightly({
+      retailersDir,
+      archiveDir: join(work, "a"),
+      combinedArchive: join(work, "c.jsonl"),
+      stateFile: join(work, "s"),
+      healthLog: join(work, "h.jsonl"),
+      runLog: join(work, "r.log"),
+      catchup: 0,
+      collectSlug: async () => ({ exitCode: 1, stdout }),
+      importSlug: async () => 0,
+    });
+    assert.equal(summary.failed, 1);
+    const lines = (await readFile(join(work, "h.jsonl"), "utf8")).trim().split("\n").map(JSON.parse);
+    const failed = lines.find((e) => e.phase === "collect" && e.outcome === "failed");
+    assert.equal(failed.detail, stdout);
+  } finally {
+    await rm(work, { recursive: true, force: true });
+    await rm(retailersDir, { recursive: true, force: true });
+  }
+});
+
 test("streakFromSummaries counts consecutive healthy runs backward", () => {
   const line = (phase, healthy) => JSON.stringify({ phase, healthy });
   assert.equal(

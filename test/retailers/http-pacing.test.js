@@ -75,7 +75,7 @@ test("getJson honors paceKey: different origins sharing a key are spaced", async
     headers: { get: () => undefined },
     json: async () => ({}),
   });
-  const gapMs = 120;
+  const gapMs = 200;
   const started = Date.now();
   await getJson("https://paced-one.test/products.json", {
     fetch: jsonResponse,
@@ -94,8 +94,8 @@ test("getJson honors paceKey: different origins sharing a key are spaced", async
   const second = Date.now() - startedSecond;
   // Date.now() granularity: the paced sleep measures a hair under gapMs, so
   // the floor sits well below it while staying far above an unpaced call.
-  assert.ok(first < 60, `first call on a fresh chain waited ${first}ms`);
-  assert.ok(second >= 100, `shared-chain call waited only ${second}ms`);
+  assert.ok(first < 100, `first call on a fresh chain waited ${first}ms`);
+  assert.ok(second >= 180, `shared-chain call waited only ${second}ms`);
 });
 
 test("getJson paceKey chains are isolated per key", async () => {

@@ -115,6 +115,66 @@ describe('MatchingOrchestrator', () => {
     }
   });
 
+  it('never lets a fuzzy candidate downgrade an auto-confirmed pair (#43)', () => {
+    const { appDb, dir } = setup();
+    try {
+      // Same two products match by GTIN (confirmed) and also fuzzily
+      // (candidate). Pre-guard, the fuzzy pass re-persisted the pair with
+      // review_state candidate — observed 6 times at merged scale.
+      const products = [
+        product({
+          id: 'paknsave:1', gtin: '9412345678901',
+          name: 'Fresh Whole Milk', brand: 'Anchor', retailer_id: 'paknsave',
+        }),
+        product({
+          id: 'newworld:1', gtin: '9412345678901',
+          name: 'Fresh Whole Milk', brand: 'Anchor', retailer_id: 'newworld',
+        }),
+      ];
+      const orch = new MatchingOrchestrator(appDb, products);
+      orch.runAutoMatches();
+      const fuzzy = orch.runFuzzyCandidates();
+
+      assert.equal(fuzzy.inserted, 0, 'the fuzzy pass must not churn the confirmed row');
+      const pairs = appDb.getMatchPairs();
+      assert.equal(pairs.length, 1);
+      assert.equal(pairs[0].match_method, 'auto_gtin');
+      assert.equal(pairs[0].review_state, 'confirmed');
+    } finally {
+      appDb.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('auto pass may still refresh a confirmed pair when its own evidence changes', () => {
+    const { appDb, dir } = setup();
+    try {
+      const before = [
+        product({ id: 'paknsave:1', gtin: '9412345678901', retailer_id: 'paknsave' }),
+        product({ id: 'newworld:1', gtin: '9412345678901', retailer_id: 'newworld' }),
+      ];
+      new MatchingOrchestrator(appDb, before).runAutoMatches();
+
+      // A GTIN correction changes the auto evidence hash — the confirmed
+      // row should refresh (still confirmed, still auto_gtin).
+      const after = [
+        product({ id: 'paknsave:1', gtin: '9488888888888', retailer_id: 'paknsave' }),
+        product({ id: 'newworld:1', gtin: '9488888888888', retailer_id: 'newworld' }),
+      ];
+      const r2 = new MatchingOrchestrator(appDb, after).runAutoMatches();
+
+      assert.equal(r2.inserted, 1);
+      const pairs = appDb.getMatchPairs();
+      assert.equal(pairs.length, 1);
+      assert.equal(pairs[0].match_method, 'auto_gtin');
+      assert.equal(pairs[0].review_state, 'confirmed');
+      assert.notEqual(pairs[0].input_evidence_hash, null);
+    } finally {
+      appDb.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('does not overwrite user-provenance matches', () => {
     const { appDb, dir } = setup();
     try {

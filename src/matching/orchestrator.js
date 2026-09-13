@@ -55,6 +55,17 @@ export class MatchingOrchestrator {
             continue;
           }
 
+          // #43 decision (Adopt): a confirmed pair is match truth. Only an
+          // equally-confirmed pair may refresh the row (auto evidence
+          // refresh below); a candidate-state pass — fuzzy, or any future
+          // candidate producer — must never downgrade or churn a confirmed
+          // row. The "never confirm fuzzy" hard rule now holds in both
+          // directions: fuzzy can neither confirm nor de-confirm.
+          if (existing.review_state === 'confirmed' && pair.reviewState !== 'confirmed') {
+            result.skipped++;
+            continue;
+          }
+
           if (existing.review_state === 'confirmed' &&
               existing.input_evidence_hash === pair.evidenceHash) {
             result.skipped++;

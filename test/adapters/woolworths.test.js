@@ -243,6 +243,20 @@ describe("WoolworthsClient", () => {
     );
   });
 
+  it("names a missing products envelope instead of publishing a silent empty result (#68)", async () => {
+    // Page 1 without a products envelope used to default items to [], break
+    // the paging loop, and return [] — indistinguishable from "no deals".
+    const fetch = async () => jsonResponse({
+      isSuccessful: true,
+      context: { fulfilment: { fulfilmentStoreId: "1234", address: "Royal Oak" } },
+    });
+    const client = new WoolworthsClient({ fetch, origin: "https://example.test" });
+    await assert.rejects(
+      () => client.collectDeals(),
+      /no products envelope on page 1/,
+    );
+  });
+
   it("names the malformed envelope when totalItems is non-numeric instead of silently truncating", async () => {
     // Pre-hardening, a non-numeric totalItems made the page math NaN, which
     // silently ended collection after page 1.

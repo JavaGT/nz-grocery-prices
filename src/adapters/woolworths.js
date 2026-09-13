@@ -21,9 +21,35 @@ function cents(value) {
 // derives the page count from products.totalItems, so a malformed envelope
 // must fail naming the field instead of crashing with "items is not
 // iterable" or silently truncating to one page (NaN page math always
-// compares false).
-function assertDealsEnvelope(result, path) {
-  const { items, totalItems } = result?.products ?? {};
+// compares false). Page 1 defines the run: a missing envelope there would
+// default items to [], break immediately, and publish a silent empty
+// result to ordinary collectDeals() callers (#68), so page 1 requires
+// products/items/totalItems outright. Later pages keep the tolerant
+// check — only validate fields when present.
+function assertDealsEnvelope(result, path, { firstPage = false } = {}) {
+  const products = result?.products;
+  const { items, totalItems } = products ?? {};
+  if (firstPage) {
+    if (typeof products !== "object" || products === null || Array.isArray(products)) {
+      throw new Error(
+        `Woolworths ${path}: response has no products envelope on page 1 — ` +
+          "refusing to publish a silent empty result",
+      );
+    }
+    if (!Array.isArray(items)) {
+      throw new Error(
+        `Woolworths ${path}: response envelope has a non-array products.items ` +
+          "on page 1 (page 1 envelope must be complete)",
+      );
+    }
+    if (!Number.isFinite(Number(totalItems))) {
+      throw new Error(
+        `Woolworths ${path}: response envelope has a non-numeric products.totalItems ` +
+          "on page 1 (page 1 envelope must be complete)",
+      );
+    }
+    return result;
+  }
   if (items !== undefined && !Array.isArray(items)) {
     throw new Error(`Woolworths ${path}: response envelope has a non-array products.items`);
   }
@@ -218,7 +244,11 @@ export class WoolworthsClient {
     let fulfilment;
 
     do {
-      const result = assertDealsEnvelope(await this.listDeals({ page, size }), "/api/v1/products");
+      const result = assertDealsEnvelope(
+        await this.listDeals({ page, size }),
+        "/api/v1/products",
+        { firstPage: page === 1 },
+      );
       const pageFulfilment = result.context?.fulfilment;
       if (!pageFulfilment?.fulfilmentStoreId) {
         throw new Error("Woolworths response did not identify its fulfilment store");

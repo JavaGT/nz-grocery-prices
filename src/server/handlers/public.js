@@ -277,28 +277,20 @@ export function createPublicHandlers({ getDb, appDb, auth, clock, startedAt, que
       const allPairs = typeof appDb.getMatchesForProduct === 'function'
         ? appDb.getMatchesForProduct(productId)
         : [];
-      matches = allPairs
-        .filter(p => p.review_state === 'confirmed')
-        .map(p => ({
-          productIdA: p.product_a_id,
-          retailerA: retailerFromId(p.product_a_id),
-          productIdB: p.product_b_id,
-          retailerB: retailerFromId(p.product_b_id),
-          method: p.match_method,
-          confidence: p.confidence,
-          reviewState: p.review_state,
-        }));
-      candidates = allPairs
-        .filter(p => p.review_state === 'candidate')
-        .map(p => ({
-          productIdA: p.product_a_id,
-          retailerA: retailerFromId(p.product_a_id),
-          productIdB: p.product_b_id,
-          retailerB: retailerFromId(p.product_b_id),
-          method: p.match_method,
-          confidence: p.confidence,
-          reviewState: p.review_state,
-        }));
+      // One mapper for both shapes (#58): match truth lives in
+      // app.db.product_match_pairs, so confirmed matches and fuzzy
+      // candidates must never drift apart field by field.
+      const toPair = p => ({
+        productIdA: p.product_a_id,
+        retailerA: retailerFromId(p.product_a_id),
+        productIdB: p.product_b_id,
+        retailerB: retailerFromId(p.product_b_id),
+        method: p.match_method,
+        confidence: p.confidence,
+        reviewState: p.review_state,
+      });
+      matches = allPairs.filter(p => p.review_state === 'confirmed').map(toPair);
+      candidates = allPairs.filter(p => p.review_state === 'candidate').map(toPair);
     }
 
     // isOnSpecial mirrors the materialized truth /api/deals serves: the
@@ -644,7 +636,9 @@ export function createPublicHandlers({ getDb, appDb, auth, clock, startedAt, que
     const resultAdvertised = capped.filter(d => d.signal.kind === 'advertised_only');
 
     const body = {
-      historyBacked: resultHistory, advertised: resultAdvertised, stale: false,
+      // No `stale` field (#58): it was a hardcoded false nothing could ever
+      // flip — staleness is signalled truthfully via archiveFreshness.
+      historyBacked: resultHistory, advertised: resultAdvertised,
       archiveFreshness: universe.archiveFreshness,
       suspectCount: universe.suspectCount,
       total: totalCount, limit,

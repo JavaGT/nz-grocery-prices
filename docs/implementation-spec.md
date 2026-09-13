@@ -452,7 +452,7 @@ All public endpoints are mounted at `/api/`.
 #### `GET /api/deals` [MUST-01]
 Returns shaped deal feed.
 - Query params: `filter` (history-backed|advertised|all), `limit` (default 120, max 200), `retailer`
-- Response: `{ historyBacked: [...], advertised: [...], stale: boolean, archiveFreshness: { latestCollection: string, totalStores: number, storesWithData: number } }`
+- Response: `{ historyBacked: [...], advertised: [...], archiveFreshness: { latestCollection: string, totalStores: number, storesWithData: number } }` (no `stale` field — staleness is signalled via `archiveFreshness` [#58])
 - Each deal includes: product id/name/image, price context label, cents (regular + effective), signal label, drop percent, savings text, retailer badge
 - MUST return empty arrays, not error, when no deals match [MUST-01a]
 - MUST include archiveFreshness to enable stale-state UI [MUST-01b]

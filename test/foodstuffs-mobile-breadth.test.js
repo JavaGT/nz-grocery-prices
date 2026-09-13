@@ -865,6 +865,33 @@ describe("createCrawlerBridge (mobile)", () => {
       (error) => error.code === "EBREADTHBUDGET",
     );
   });
+
+  it("propagates crawler manifest errors so health consumers can weigh them (#69)", async () => {
+    // A lost resume checkpoint is silent by design in the crawler; the
+    // bridge must surface the count instead of discarding the summary.
+    const crawler = {
+      run: async (tasks) => ({
+        results: tasks.map(() => ({ ok: true, response: { status: 200 } })),
+        summary: { manifestErrors: 2 },
+      }),
+    };
+    const bridge = createCrawlerBridge({ crawler });
+    await bridge.fetch("https://api.example/a", {});
+    assert.equal(bridge.manifestErrors(), 2);
+    await bridge.fetch("https://api.example/b", {});
+    assert.equal(bridge.manifestErrors(), 4, "accumulates across runs");
+  });
+
+  it("reports zero manifest errors when the crawler summary omits them", async () => {
+    const crawler = {
+      run: async (tasks) => ({
+        results: tasks.map(() => ({ ok: true, response: { status: 200 } })),
+      }),
+    };
+    const bridge = createCrawlerBridge({ crawler });
+    await bridge.fetch("https://api.example/a", {});
+    assert.equal(bridge.manifestErrors(), 0);
+  });
 });
 
 // ---- CLI parsing ---------------------------------------------------------

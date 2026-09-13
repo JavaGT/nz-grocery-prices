@@ -233,6 +233,11 @@ export function createCrawlerBridge({
   let admitted = 0;
   let anonCounter = 0;
   let draining = null;
+  // #69: the crawler drops its resume checkpoint when a manifest persist
+  // fails (deliberately non-fatal), but its summary was discarded here —
+  // no consumer could see a lost checkpoint. Accumulate the count so the
+  // caller's health decision can weigh it.
+  let manifestErrors = 0;
 
   async function drain() {
     while (queue.length > 0) {
@@ -248,7 +253,8 @@ export function createCrawlerBridge({
         url: entry.url,
         init: entry.init,
       }));
-      const { results } = await crawler.run(tasks);
+      const { results, summary } = await crawler.run(tasks);
+      manifestErrors += summary?.manifestErrors ?? 0;
       results.forEach((outcome, index) => {
         const entry = batch[index];
         if (outcome.ok && outcome.response) {
@@ -287,7 +293,11 @@ export function createCrawlerBridge({
     });
   }
 
-  return { fetch, admittedCount: () => admitted };
+  return {
+    fetch,
+    admittedCount: () => admitted,
+    manifestErrors: () => manifestErrors,
+  };
 }
 
 // ---- collection ----------------------------------------------------------

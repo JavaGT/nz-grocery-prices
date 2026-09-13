@@ -89,7 +89,7 @@ describe('hot-path SELECT column audit', () => {
     assert.deepEqual(Object.keys(res.offers[0].cents).sort(), ['member', 'promo', 'regular']);
     assert.equal(res.offers[0].offerKey, 'k');
     assert.equal(res.offers[0].priceContext.storeId, 'paknsave:001');
-    assert.equal(res.offers[0].historyUrl, '/api/products/paknsave:milk/history?context=7');
+    assert.equal(res.offers[0].historyUrl, '/api/products/paknsave:milk/history');
     // isOnSpecial comes from the materialized deal_signals probe (#56), not a
     // hardcoded false. The shared fake answers every query with rows, so the
     // fixture's context 7 counts as signaled here; the empty case is below.

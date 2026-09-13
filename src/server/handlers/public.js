@@ -329,7 +329,11 @@ export function createPublicHandlers({ getDb, appDb, auth, clock, startedAt, que
         comparative: o.comparative ? JSON.parse(o.comparative) : null,
         isOnSpecial: specialContexts.has(o.context_id),
         lastSeenAt: new Date(o.observed_at).toISOString(),
-        historyUrl: `/api/products/${productId}/history?context=${o.context_id}`,
+        // Plain per-product history link (#55): the handler serves the
+        // cross-store latest-200 history and never reads a context param,
+        // so advertising ?context= here promised per-store filtering the
+        // API does not deliver.
+        historyUrl: `/api/products/${productId}/history`,
       })),
       matches,
       candidates,

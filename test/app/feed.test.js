@@ -80,7 +80,8 @@ describe('GET /api/deals feed prioritization', () => {
       assert.equal(status, 200);
       assert.deepEqual(body.historyBacked, []);
       assert.deepEqual(body.advertised, []);
-      assert.equal(body.stale, false);
+      // #58: no `stale` field — staleness is signalled via archiveFreshness.
+      assert.equal('stale' in body, false);
       assert.ok(body.archiveFreshness);
       assert.equal(typeof body.total, 'number');
     } finally {

@@ -93,3 +93,9 @@ behavior lessons go in `~/.config/opencode/rules/lessons.md`.)
   insert path that can no-op or early-return while the caller still
   increments a counter will eventually hide data loss; make callees return a
   reason and let one place decide success.
+- 2026-09-14 — Campaign-client pacing is load-bearing and easy to silently
+  disable: campaign clients materialize the default fetch
+  (`options.fetch ?? globalThis.fetch`), and `shouldPace` must treat that as
+  the real network (#82 — an unpaced nightly sweep 429'd 151/250 retailers
+  on Shopify's shared edge). New adapters: don't bypass `getJson`/`getText`
+  pacing; test seams inject a fixture fetch, which is what skips it.

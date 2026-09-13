@@ -11,10 +11,13 @@ function validateUsername(u) {
   return SUGGESTIONS_RE.test(u);
 }
 
-function rateLimitCheck(ctx, appDb, policy, bucketType) {
+function rateLimitCheck(ctx, appDb, policy, bucketType, clock) {
   const ip = ctx.req?.socket?.remoteAddress || 'unknown';
   const bucketKey = `${bucketType}:${ip}`;
-  const now = ctx.clock();
+  // Factory-injected clock, not ctx.clock (#52): the factory already owns
+  // the module's time source, so a bare-ctx invocation (no Server wiring)
+  // cannot crash on a missing method — same fix class as #48.
+  const now = clock();
   const allowed = appDb.checkAndIncrementRateLimit(bucketKey, policy.max, policy.windowMs, now);
   if (!allowed) {
     const retryAfter = Math.ceil(policy.windowMs / 1000);
@@ -31,7 +34,7 @@ export function createPrivateHandlers({ auth, appDb, clock }) {
     if (!username || !password) {
       throw new StatusError(400, 'VALIDATION_ERROR', 'Username and password are required');
     }
-    rateLimitCheck(ctx, appDb, RATE_LIMIT_REGISTER, 'register');
+    rateLimitCheck(ctx, appDb, RATE_LIMIT_REGISTER, 'register', clock);
     if (!validateUsername(String(username))) {
       throw new StatusError(400, 'VALIDATION_ERROR', 'Username must be 3-30 characters, start with a letter, and contain only letters, numbers, underscores, or hyphens');
     }
@@ -54,7 +57,7 @@ export function createPrivateHandlers({ auth, appDb, clock }) {
     if (!username || !password) {
       throw new StatusError(400, 'VALIDATION_ERROR', 'Username and password are required');
     }
-    rateLimitCheck(ctx, appDb, RATE_LIMIT_LOGIN, 'login');
+    rateLimitCheck(ctx, appDb, RATE_LIMIT_LOGIN, 'login', clock);
     try {
       const result = await auth.login(username, password);
       const maxAge = auth.sessionDurationMs / 1000;

@@ -485,7 +485,7 @@ export class Server {
     };
     if (cookieHeader) headers['set-cookie'] = cookieHeader;
     res.writeHead(status, headers);
-    res.end(JSON.stringify({ _requestId }));
+    res.end(JSON.stringify({ _requestId: requestId }));
   }
 
   #parseBody(req) {

@@ -40,10 +40,30 @@ hardening headers/_freshness), **#91** (evaluate: parseJsonResponse
 config-review
 session-mining remains deferred to follow-up **#53** (2026-09-17).
 
+The same day's **1100 wave** (11:01 firing) re-verified collection healthy
+(identical evidence, nothing newer had run), then claimed **#90**:
+`be86387` unified every JSON response header set via a shared
+`#jsonHeaders` (per-path duplication was the bug mechanism) so the
+cookie-only finalize path now sends nosniff / frame-options /
+referrer-policy / vary. Its hostile review returned **FIX-FIRST** and
+falsified the original "no `_freshness`" rationale — `freshness()` is
+invoked eagerly at ctx construction, so the `_meta` read was already paid,
+and MUST-21a requires the envelope on every response — reconciled in
+`871fd32`: the finalize body is exactly `{ _requestId, _freshness }` via a
+shared `#freshnessEnvelope`, cookie-only test pins the exact key set, the
+security probe now proves the finalize path. **#90 CLOSED**. **#91** was
+evaluated natively and closed "not worth doing" (test-double-only branch,
+unreachable from production responses, cap routing impossible at its
+precondition, deliberately pinned by
+test/adapters/fetch-with-retry.test.js:546). Review:
+`artifacts/reviews/2026-09-15-1100-hostile-review-be86387.md`. quick-scan
+not re-run (no commits between waves); config-review stays deferred to
+**#53** (2026-09-17).
+
 Open decision/follow-up tickets currently relevant to agent work: **#50,
 #51, #52, #53, #54, #55, #57, #58, #60, #61, #68, #69, #70, #73, #74, #75,
-#85, #87, #89, #90, #91**. Tickets **#33, #59, #62–#67, #82, #83, #84,
-#86, #88** are
+#85, #87, #89**. Tickets **#33, #59, #62–#67, #82, #83, #84,
+#86, #88, #90, #91** are
 closed. Use `gh -R JavaGT/nz-grocery-prices issue list
 --state open` before filing a new finding; the list above is a handoff
 snapshot, not a replacement for the tracker.

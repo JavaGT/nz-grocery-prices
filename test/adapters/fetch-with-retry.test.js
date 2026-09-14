@@ -578,11 +578,25 @@ describe("readBodyText", () => {
     const response = {
       status: 200,
       headers: new Map(),
-      async text() { return "x".repeat(2048); },
+      // Multibyte on purpose: a mutant measuring text.length (UTF-16 code
+      // units) instead of Buffer.byteLength would pass an ASCII fixture.
+      async text() { return "é".repeat(513); },
     };
     await assert.rejects(
       () => readBodyText(response, { label: "double", maxBytes: 1024 }),
-      /double: non-stream body is 2048 bytes, over the 1024 byte cap/,
+      /double: non-stream body is 1026 bytes, over the 1024 byte cap/,
+    );
+  });
+
+  it("returns a maxBytes-exact non-stream text() body unchanged", async () => {
+    const response = {
+      status: 200,
+      headers: new Map(),
+      async text() { return "x".repeat(1024); },
+    };
+    assert.equal(
+      await readBodyText(response, { label: "double", maxBytes: 1024 }),
+      "x".repeat(1024),
     );
   });
 

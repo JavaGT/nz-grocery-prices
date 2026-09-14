@@ -37,9 +37,9 @@ All clients accept `{ fetch, headers, timeout, retry }` and default to
 `globalThis.fetch`; tests always inject a stub `fetch`. `fetchWithRetry`
 supplies timeouts (AbortController), retry on 429/502/503/504 honoring
 `Retry-After`, and hardened JSON parsing
-(`src/adapters/fetch-with-retry.js:88-90`, `102-114`, `190-196`).
+(`src/adapters/fetch-with-retry.js:99-101`, `113-125`, `200-206`).
 Note: retry applies to GET only — the Magento POST is never auto-retried
-(`fetch-with-retry.js:161`).
+(`fetch-with-retry.js:172`).
 
 ---
 
@@ -96,7 +96,7 @@ via the shared transport.
   verdicts live in `retailers/<slug>/README.md`.
 - Non-JSON 200 bodies (WAF challenges) fail with a context error naming
   the operation, status, content-type, and body prefix
-  (`fetch-with-retry.js:55-86`).
+  (`fetch-with-retry.js:66-97`).
 - Junk variants (zero/unparseable price) are skipped; valid siblings
   survive (`shopify.js:44-49`, test `shopify.test.js:77-88`).
 - Timeouts abort as `TimeoutError` after 15s default.
@@ -160,7 +160,7 @@ retried — see Transport).
   (122-124).
 - HTTP 200 with an HTML/WAF body: a clear parse error naming the retailer,
   status, and content-type via `parseJsonResponse` (hardened 2026-09-07,
-  `magento-graphql.js:118-121`; `fetch-with-retry.js:55-86`).
+  `magento-graphql.js:118-121`; `fetch-with-retry.js:66-97`).
 - A failing page aborts only that category (`console.error` + break,
   175-178); an unknown url_key is skipped with `console.error` (165-168).
 - A malformed category tree (null roots, null/junk `children` entries) is
@@ -270,7 +270,7 @@ dedupe by `retailerProductId` (123-125). No client-side throttling.
   — a whole-retailer outage yields an empty collect, not a crash; later
   failures rethrow (117).
 - Non-JSON 200 bodies fail with a context error naming `woo <slug> p<n>`
-  (`http.js:38`, `fetch-with-retry.js:55-86`).
+  (`http.js:38`, `fetch-with-retry.js:66-97`).
 - A 200 JSON *object* — WP REST error bodies are objects, e.g.
   `{"code":"rest_no_route",...}` — fails with a named TypeError from
   `parseWooProducts` (`woocommerce.js:13-25`) instead of an "items is not

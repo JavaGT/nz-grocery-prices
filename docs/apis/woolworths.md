@@ -176,9 +176,9 @@ All of this lives in the shared `src/adapters/fetch-with-retry.js`, used by
 every grocery adapter:
 
 - **Timeout**: per-attempt `AbortController`, default 15000 ms
-  (`src/adapters/fetch-with-retry.js:156`, `:125-126`); aborts surface as
+  (`src/adapters/fetch-with-retry.js:167`, `:136-137`); aborts surface as
   `TimeoutError`. A caller-supplied `signal` aborts immediately and is
-  never retried through (`:123`, `:129-135`, `:182`).
+  never retried through (`:134`, `:140-146`, `:193`).
 - **Retry policy**: GET only — POST/PUT/DELETE are never retried
   (`:161-169`). Default 3 attempts (`:171`). Retryable statuses: 429, 502,
   503, 504 (`:88-90`); retryable network errors: `TimeoutError`,
@@ -206,8 +206,8 @@ every grocery adapter:
 | Trigger | Behavior |
 |---|---|
 | Non-OK status after retries (4xx, or 5xx past the last attempt) | `assertOk` cancels the unread error body, then throws `Woolworths {path} failed: {status} {statusText}` (`src/adapters/woolworths.js:6-14`) |
-| 200 with non-JSON body (e.g. WAF challenge) | `parseJsonResponse` throws naming operation, status, content-type, and a 120-char body prefix (`src/adapters/fetch-with-retry.js:55-62`, `:72-86`) |
-| Body over 20 MiB (declared or streamed) | `readBodyText` refuses/caps mid-read with a labelled error (`src/adapters/fetch-with-retry.js:21-23`, `:43-47`) |
+| 200 with non-JSON body (e.g. WAF challenge) | `parseJsonResponse` throws naming operation, status, content-type, and a 120-char body prefix (`src/adapters/fetch-with-retry.js:66-73`, `:83-97`) |
+| Body over 20 MiB (declared or streamed) | `readBodyText` refuses/caps mid-read with a labelled error (`src/adapters/fetch-with-retry.js:21-23`, `:44-48`) |
 | `isSuccessful: false` in an otherwise OK payload | `Woolworths {path} returned an unsuccessful response` (`src/adapters/woolworths.js:164-166`) |
 | Malformed listing envelope (non-array `products.items`, non-numeric `totalItems`) | named error from `assertDealsEnvelope` (`src/adapters/woolworths.js:25-38`) instead of an "items is not iterable" crash or NaN page math silently truncating to one page |
 | Missing `context.fulfilment.fulfilmentStoreId` | `Woolworths response did not identify its fulfilment store` (`getStore` `:200`; `collectDeals` `:224`) |
@@ -230,5 +230,5 @@ every grocery adapter:
   retailers' lanes live in the same file).
 - Sibling docs: `docs/apis/foodstuffs.md` (same format, two backends).
   The shared retry/JSON contract is documented once in §7 above and in the
-  helper's own doc comments (`src/adapters/fetch-with-retry.js:36-41`,
+  helper's own doc comments (`src/adapters/fetch-with-retry.js:37-42`,
   `:64-71`).

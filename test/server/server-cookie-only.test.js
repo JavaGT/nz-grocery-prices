@@ -12,7 +12,10 @@ describe('cookie-only finalize response', () => {
       t.server.get('/api/cookie-only', (ctx) => {
         ctx.setCookie('sid', `sid=${'a'.repeat(64)}; HttpOnly; SameSite=Strict; Path=/`);
       });
-      const res = await fetch(`${t.baseUrl}/api/cookie-only`);
+      // AbortSignal.timeout: a regression to the old crash rejects with
+      // headers already sent and never completes the response — without a
+      // timeout the client fetch (and this test) would hang.
+      const res = await fetch(`${t.baseUrl}/api/cookie-only`, { signal: AbortSignal.timeout(5000) });
       assert.equal(res.status, 200);
       assert.match(res.headers.get('content-type') ?? '', /application\/json/);
       assert.match(res.headers.get('set-cookie') ?? '', new RegExp(`^sid=${'a'.repeat(64)}`));

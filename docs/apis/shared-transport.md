@@ -49,25 +49,25 @@ never credentials.
 ### Inherited failure semantics (`src/adapters/fetch-with-retry.js`)
 
 - **Timeout:** default 15 s per attempt via `AbortController`
-  (`fetch-with-retry.js:156`, `fetch-with-retry.js:122-146`); aborted
+  (`fetch-with-retry.js:167`, `fetch-with-retry.js:133-157`); aborted
   attempts surface as `TimeoutError`.
 - **Retry:** GET-only, on by default — 3 attempts after the first try,
   exponential backoff 1 s → 30 s with +0–20 % additive jitter
-  (`fetch-with-retry.js:161-171`, `fetch-with-retry.js:116-120`).
-  Retryable: status 429/502/503/504 (`fetch-with-retry.js:88-90`) and
+  (`fetch-with-retry.js:172-182`, `fetch-with-retry.js:127-131`).
+  Retryable: status 429/502/503/504 (`fetch-with-retry.js:99-101`) and
   network errors `TimeoutError`, `ECONNRESET`, `ETIMEDOUT`,
   `ECONNREFUSED`, `ENOTFOUND`, `EAI_AGAIN`
-  (`fetch-with-retry.js:92-100`). An HTTP `Retry-After` header wins over
-  computed backoff, capped at 30 s (`fetch-with-retry.js:102-114`).
+  (`fetch-with-retry.js:103-111`). An HTTP `Retry-After` header wins over
+  computed backoff, capped at 30 s (`fetch-with-retry.js:113-125`).
 - **Body cap:** 20 MB (`fetch-with-retry.js:10`), enforced on declared
   `Content-Length` before reading and chunk-wise while streaming
-  (`readBodyText`, `fetch-with-retry.js:42-53`); the non-stream `.text()`
+  (`readBodyText`, `fetch-with-retry.js:43-64`); the non-stream `.text()`
   fallback (test doubles) is checked against the cap after the read — a
   non-stream transport cannot be capped mid-read.
 - **WAF-aware JSON errors:** a challenge page served with status 200
   fails as an error naming the operation, status, content-type, parse
   cause, and a 120-char body prefix — not a bare `Unexpected token`
-  (`parseJsonResponse`, `fetch-with-retry.js:55-86`).
+  (`parseJsonResponse`, `fetch-with-retry.js:66-97`).
 
 ---
 

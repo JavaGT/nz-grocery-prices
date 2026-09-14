@@ -171,9 +171,9 @@ product + store to a `PriceObservation`: `product.id` = `freshchoice:{id}`,
   15 000 ms, `src/adapters/freshchoice.js:241`) and an optional caller
   `signal`. Retry policy lives in that shared module (not owned by this
   adapter): GET only, retries on 429/502/503/504
-  (`src/adapters/fetch-with-retry.js:88-90`) and retryable network errors
-  (`:92-100`), exponential backoff + 20% jitter (`:116-120`) honoring
-  `Retry-After` (`:102-114`), default 3 attempts (`:171`).
+  (`src/adapters/fetch-with-retry.js:99-101`) and retryable network errors
+  (`:103-111`), exponential backoff + 20% jitter (`:127-131`) honoring
+  `Retry-After` (`:113-125`), default 3 attempts (`:182`).
 - Breadth client: bare injected `fetch` with `AbortSignal.timeout` (default
   15 000 ms, `src/adapters/freshchoice-breadth.js:17,129,162`); bodies read
   through `readBodyText` (20 MiB cap). Pacing: `delayMs` minimum gap between
@@ -193,7 +193,7 @@ product + store to a `PriceObservation`: `product.id` = `freshchoice:{id}`,
 - Oversized body: declared `Content-Length` over 20 MiB (or a stream that
   passes the cap mid-read) throws before/while reading; a non-stream body
   (test double) over the cap throws after the read
-  (`src/adapters/fetch-with-retry.js:42-53`).
+  (`src/adapters/fetch-with-retry.js:43-64`).
 - Malformed character references: numeric/hex HTML entities with out-of-range
   code points are preserved verbatim instead of throwing `RangeError` from
   `String.fromCodePoint` (`decodeCodePoint`, `src/adapters/freshchoice.js:17-22`).

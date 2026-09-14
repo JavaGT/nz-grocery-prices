@@ -73,7 +73,7 @@ const DEFAULT_STATE_FILE = join(REPO_ROOT, "data/state/retailers-nightly.cursor"
 const NZ_TZ_OFFSET_H = 12;
 
 export function parseArgs(argv) {
-  const out = {
+  const defaults = {
     // Owner-set nightly batch (2026-09-13): 250 slugs/night refreshes the
     // 497-store roster every 2 nights; the catch-up budget scales with it.
     batch: 250,
@@ -94,6 +94,7 @@ export function parseArgs(argv) {
     healthLog: DEFAULT_HEALTH_LOG,
     runLog: DEFAULT_RUN_LOG,
   };
+  const out = { ...defaults };
   const valueFlags = new Set([
     "batch",
     "concurrency",
@@ -135,6 +136,22 @@ export function parseArgs(argv) {
   out.catchup = Number(out.catchup);
   out.catchupDelayS = Number(out.catchupDelayS);
   out.catchupMax = Number(out.catchupMax);
+  // A non-numeric flag value (e.g. --shopify-concurrency x → NaN) must
+  // never silently shrink a worker pool to zero workers or a batch to zero
+  // slugs (#84 review): fall back to the default instead.
+  for (const key of [
+    "batch",
+    "concurrency",
+    "shopifyConcurrency",
+    "timeoutS",
+    "maxObservations",
+    "minOkFraction",
+    "catchup",
+    "catchupDelayS",
+    "catchupMax",
+  ]) {
+    if (!Number.isFinite(out[key])) out[key] = defaults[key];
+  }
   return out;
 }
 

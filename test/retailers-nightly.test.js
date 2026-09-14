@@ -25,6 +25,10 @@ test("defaults: 250-slug nightly batches with a proportional catch-up budget", (
   assert.equal(parseArgs(["--batch", "60"]).batch, 60);
   assert.equal(parseArgs(["--catchup-max", "20"]).catchupMax, 20);
   assert.equal(parseArgs(["--shopify-concurrency", "3"]).shopifyConcurrency, 3);
+  // A non-numeric value falls back to the default instead of becoming NaN
+  // and silently shrinking a worker pool to zero (#84 review).
+  assert.equal(parseArgs(["--shopify-concurrency", "x"]).shopifyConcurrency, 2);
+  assert.equal(parseArgs(["--concurrency", "y"]).concurrency, 4);
 });
 
 async function makeRosterDir(slugs) {
@@ -71,7 +75,10 @@ test("slugUsesShopify text-scans the slug's sources without importing them", asy
 });
 
 test("nightly runs two lanes: Shopify children capped and staggered, others at --concurrency", async () => {
-  const retailersDir = await makeRosterDir(["s1", "s2", "s3", "s4", "o1", "o2"]);
+  // Deliberately DIFFERENT limits: if the Shopify lane ignored
+  // --shopify-concurrency and borrowed --concurrency (or vice versa), the
+  // in-flight maxima below would cross 2 / 3 and fail.
+  const retailersDir = await makeRosterDir(["s1", "s2", "s3", "s4", "o1", "o2", "o3"]);
   const work = await mkdtemp(join(tmpdir(), "retailers-nightly-lanes-"));
   try {
     const inFlight = { shopify: 0, other: 0 };
@@ -93,8 +100,8 @@ test("nightly runs two lanes: Shopify children capped and staggered, others at -
       stateFile: join(work, "state", "cursor"),
       healthLog: join(work, "logs", "health.jsonl"),
       runLog: join(work, "logs", "run.log"),
-      slugsOverride: ["s1", "s2", "s3", "s4", "o1", "o2"],
-      concurrency: 2,
+      slugsOverride: ["s1", "s2", "s3", "s4", "o1", "o2", "o3"],
+      concurrency: 3,
       shopifyConcurrency: 2,
       catchup: 0,
       sleep: async (ms) => {
@@ -105,17 +112,17 @@ test("nightly runs two lanes: Shopify children capped and staggered, others at -
       importSlug: async () => 1,
     });
     assert.equal(summary.healthy, true);
-    assert.equal(summary.attempted, 6);
-    assert.equal(maxInFlight.shopify, 2, "Shopify lane never exceeds --shopify-concurrency");
-    assert.ok(maxInFlight.other <= 2, "other lane never exceeds --concurrency");
-    assert.equal(collected.length, 6, "both lanes drain their queues fully");
+    assert.equal(summary.attempted, 7);
+    assert.equal(maxInFlight.shopify, 2, "Shopify lane peaks exactly at --shopify-concurrency, not --concurrency");
+    assert.equal(maxInFlight.other, 3, "other lane peaks exactly at --concurrency, not --shopify-concurrency");
+    assert.equal(collected.length, 7, "both lanes drain their queues fully");
     assert.deepEqual(
       sleeps.filter((ms) => ms === DEFAULT_REQUEST_GAP_MS),
       [DEFAULT_REQUEST_GAP_MS],
       "exactly one sibling Shopify child is staggered by the shared gap",
     );
     const runLogText = await readFile(join(work, "logs", "run.log"), "utf8");
-    assert.match(runLogText, /start .* shopify=4@2 other=2 ===/);
+    assert.match(runLogText, /start .* shopify=4@2 other=3 ===/);
   } finally {
     await rm(retailersDir, { recursive: true, force: true });
     await rm(work, { recursive: true, force: true });

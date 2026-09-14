@@ -24,11 +24,15 @@ describe('cookie-only finalize response', () => {
       assert.equal(res.headers.get('referrer-policy'), 'no-referrer');
       assert.equal(res.headers.get('vary'), 'Accept-Encoding');
       assert.match(res.headers.get('set-cookie') ?? '', new RegExp(`^sid=${'a'.repeat(64)}`));
-      // Exactly `_requestId` — cookie-only acks carry no archive payload, so
-      // no `_freshness` (#90 decision recorded on #finalizeResponse).
+      // Exactly the MUST-21a envelope: `_requestId` + `_freshness`, nothing
+      // else — an ack, not a payload (#90 review fix; the earlier
+      // "no _freshness" decision was wrong: the _meta read is already paid
+      // per request at ctx construction).
       const body = await res.json();
-      assert.deepEqual(Object.keys(body), ['_requestId']);
+      assert.deepEqual(Object.keys(body), ['_requestId', '_freshness']);
       assert.equal(body._requestId, res.headers.get('x-request-id'));
+      assert.deepEqual(Object.keys(body._freshness).sort(),
+        ['builtAt', 'exists', 'fingerprint', 'recordsImported']);
     } finally {
       await t.close();
     }

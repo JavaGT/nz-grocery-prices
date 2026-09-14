@@ -440,6 +440,11 @@ describe('security audit regression', () => {
         assert.equal(res.headers.get('x-frame-options'), 'SAMEORIGIN');
         assert.equal(res.headers.get('referrer-policy'), 'no-referrer');
         assert.equal(res.headers.get('vary'), 'Accept-Encoding');
+        // Body-level proof this really is the finalize path: it carries the
+        // same MUST-21a `_freshness` envelope as every other response (#90).
+        const body = await res.json();
+        assert.ok(body._freshness, 'finalize path must include _freshness');
+        assert.equal(body._requestId, res.headers.get('x-request-id'));
       } finally {
         await srv.close();
       }

@@ -298,7 +298,7 @@ export class Server {
       if (result !== undefined) {
         this.#respond(res, 200, result, requestId, cookieHeaderSet, req.headers['accept-encoding'], freshness);
       } else if (cookieHeaderSet) {
-        this.#finalizeResponse(res, 200, requestId, cookieHeaderSet);
+        this.#finalizeResponse(res, 200, requestId, cookieHeaderSet, freshness);
       }
     } catch (err) {
       if (err instanceof StatusError) {
@@ -346,15 +346,24 @@ export class Server {
     };
   }
 
-  #respondPlain(res, status, body, requestId, cookieHeader, acceptEncoding, freshness) {
-    const payload = { _requestId: requestId };
+  // `_freshness` envelope for the plain and finalize JSON paths (#respondCached
+  // serializes its own frozen copy for byte reuse). `freshness` is #handle's
+  // per-request memoized thunk, already invoked when ctx was built, so reading
+  // it on the finalize path costs no extra _meta query (MUST-21a: every API
+  // response includes _freshness, #90).
+  #freshnessEnvelope(freshness) {
     const meta = freshness ? freshness() : this.#projMeta();
-    payload._freshness = {
+    return {
       exists: meta.exists,
       fingerprint: meta.fingerprint,
       builtAt: meta.builtAt,
       recordsImported: meta.recordsImported,
     };
+  }
+
+  #respondPlain(res, status, body, requestId, cookieHeader, acceptEncoding, freshness) {
+    const payload = { _requestId: requestId };
+    payload._freshness = this.#freshnessEnvelope(freshness);
 
     const headers = this.#jsonHeaders(requestId);
     if (cookieHeader) headers['set-cookie'] = cookieHeader;
@@ -479,15 +488,16 @@ export class Server {
   }
 
   // Ack for a handler that set a cookie and returned no body. Same header
-  // set as every other JSON response; the body stays exactly
-  // `{ _requestId }` — `_freshness` describes archive data payloads, and
-  // adding it here would couple auth actions to a projection `_meta` read
-  // (#90).
-  #finalizeResponse(res, status, requestId, cookieHeader) {
+  // set and `_freshness` envelope as every other JSON response (MUST-21a);
+  // the memoized thunk keeps that free of an extra _meta query (#90).
+  #finalizeResponse(res, status, requestId, cookieHeader, freshness) {
     const headers = this.#jsonHeaders(requestId);
     if (cookieHeader) headers['set-cookie'] = cookieHeader;
     res.writeHead(status, headers);
-    res.end(JSON.stringify({ _requestId: requestId }));
+    res.end(JSON.stringify({
+      _requestId: requestId,
+      _freshness: this.#freshnessEnvelope(freshness),
+    }));
   }
 
   #parseBody(req) {

@@ -21,7 +21,10 @@ hashes depend on argument order — confirmed pairs churn when discovery order
 flips), and **#88** (evaluate: `.text()` fallback bypasses the maxBytes cap).
 Scan: `docs/agent/reports/quick-scan-20260915.md`; review:
 `artifacts/reviews/2026-09-15-1010-hostile-review.md`. **#82/#83 closed in
-the 2026-09-14 wave; #84 closed this wave after review.** config-review
+the 2026-09-14 wave; #84 landed this wave (`45ccf3e`, 13/13 focused) and
+closes once the wave's hostile review verdicts are reconciled — the review
+child was still in flight at the wave checkpoint; its report lands at
+`artifacts/reviews/2026-09-15-1010-hostile-review.md`.** config-review
 session-mining remains deferred to follow-up **#53** (2026-09-17).
 
 Open decision/follow-up tickets currently relevant to agent work: **#50,

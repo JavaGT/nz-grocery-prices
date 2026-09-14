@@ -251,6 +251,7 @@ function readCursor(stateFile) {
  * opts: parseArgs() output plus
  *   collectSlug — async (slug, { outFile, args }) => { exitCode, stdout, timedOut }
  *   importSlug  — async (slug, outFile, combinedArchive) => appended count
+ *   isShopifySlug — sync (slug) => boolean; overrides slugUsesShopify for tests
  */
 export async function runRetailersNightly(overrides = {}) {
   const opts = { ...parseArgs([]), ...overrides };

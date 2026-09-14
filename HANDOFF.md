@@ -23,12 +23,27 @@ Scan: `docs/agent/reports/quick-scan-20260915.md`; review:
 `artifacts/reviews/2026-09-15-1010-hostile-review.md`. **#82/#83/#84 closed
 (#84 landed this wave: `45ccf3e` + review fixes `ec73ade`, hostile review
 reconciled — `artifacts/reviews/2026-09-15-1010-hostile-review.md`).**
+
+The same run's **attempt 2** (10:11 firing) re-verified collection healthy
+(0500 rotation okFraction 0.88 streak 1; 03:30 breadth lanes green), then
+landed **#86** (`aaf3605` — finalizeResponse serializes `_requestId`, keeping
+the documented underscore wire key) and **#88** (`a19f01b` — readBodyText
+.text() fallback now rejects oversized non-stream bodies; doc claims scoped),
+hostile-reviewed (**MINOR** / docs-only **FIX-FIRST**, fully reconciled in
+`8ca3d71` — every shifted fetch-with-retry.js doc anchor re-pinned across
+shared-transport/freshchoice/woolworths/platform-storefronts, cookie-only
+test gets AbortSignal.timeout, multibyte + boundary cap fixtures), **#86/#88
+CLOSED**. Review: `artifacts/reviews/2026-09-15-1010-attempt2-hostile-review.md`.
+Follow-ups filed: **#90** (implement: finalizeResponse envelope omits
+hardening headers/_freshness), **#91** (evaluate: parseJsonResponse
+.json()-only path bypasses the cap — test-double-only).
 config-review
 session-mining remains deferred to follow-up **#53** (2026-09-17).
 
 Open decision/follow-up tickets currently relevant to agent work: **#50,
 #51, #52, #53, #54, #55, #57, #58, #60, #61, #68, #69, #70, #73, #74, #75,
-#85, #86, #87, #88, #89**. Tickets **#33, #59, #62–#67, #82, #83, #84** are
+#85, #87, #89, #90, #91**. Tickets **#33, #59, #62–#67, #82, #83, #84,
+#86, #88** are
 closed. Use `gh -R JavaGT/nz-grocery-prices issue list
 --state open` before filing a new finding; the list above is a handoff
 snapshot, not a replacement for the tracker.

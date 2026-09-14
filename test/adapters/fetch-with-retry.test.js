@@ -574,4 +574,28 @@ describe("readBodyText", () => {
     );
   });
 
+  it("refuses a non-stream text() body over the cap after the read", async () => {
+    const response = {
+      status: 200,
+      headers: new Map(),
+      async text() { return "x".repeat(2048); },
+    };
+    await assert.rejects(
+      () => readBodyText(response, { label: "double", maxBytes: 1024 }),
+      /double: non-stream body is 2048 bytes, over the 1024 byte cap/,
+    );
+  });
+
+  it("returns an under-cap non-stream text() body unchanged", async () => {
+    const response = {
+      status: 200,
+      headers: new Map(),
+      async text() { return '{"via":"text"}'; },
+    };
+    assert.equal(
+      await readBodyText(response, { label: "double", maxBytes: 1024 }),
+      '{"via":"text"}',
+    );
+  });
+
 });

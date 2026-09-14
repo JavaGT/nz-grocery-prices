@@ -61,7 +61,9 @@ never credentials.
   computed backoff, capped at 30 s (`fetch-with-retry.js:102-114`).
 - **Body cap:** 20 MB (`fetch-with-retry.js:10`), enforced on declared
   `Content-Length` before reading and chunk-wise while streaming
-  (`readBodyText`, `fetch-with-retry.js:42-53`).
+  (`readBodyText`, `fetch-with-retry.js:42-53`); the non-stream `.text()`
+  fallback (test doubles) is checked against the cap after the read — a
+  non-stream transport cannot be capped mid-read.
 - **WAF-aware JSON errors:** a challenge page served with status 200
   fails as an error naming the operation, status, content-type, parse
   cause, and a 120-char body prefix — not a bare `Unexpected token`

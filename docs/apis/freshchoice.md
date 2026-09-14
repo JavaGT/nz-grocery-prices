@@ -191,7 +191,8 @@ product + store to a `PriceObservation`: `product.id` = `freshchoice:{id}`,
   `FreshChoice sitemap fetch failed (…)` / `FreshChoice category page fetch
   failed (…)` with the URL (`src/adapters/freshchoice-breadth.js:131-139,160-168`).
 - Oversized body: declared `Content-Length` over 20 MiB (or a stream that
-  passes the cap mid-read) throws before/while reading
+  passes the cap mid-read) throws before/while reading; a non-stream body
+  (test double) over the cap throws after the read
   (`src/adapters/fetch-with-retry.js:42-53`).
 - Malformed character references: numeric/hex HTML entities with out-of-range
   code points are preserved verbatim instead of throwing `RangeError` from

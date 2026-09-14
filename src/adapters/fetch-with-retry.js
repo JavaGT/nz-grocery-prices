@@ -37,7 +37,8 @@ async function readStreamCapped(body, maxBytes, label) {
  * Read a response body to a string, refusing to buffer more than maxBytes.
  * A declared Content-Length over the cap is refused before any read;
  * streamed bodies are capped chunk-wise; non-stream bodies (test doubles)
- * fall back to .text().
+ * fall back to .text() and are checked against the cap after the read —
+ * a non-stream transport cannot be capped mid-read.
  */
 export async function readBodyText(response, { maxBytes = MAX_BODY_BYTES, label = 'response body' } = {}) {
   const declared = Number.parseInt(response?.headers?.get?.('content-length') ?? '', 10);
@@ -48,7 +49,17 @@ export async function readBodyText(response, { maxBytes = MAX_BODY_BYTES, label 
   if (response?.body && typeof response.body.getReader === 'function') {
     return readStreamCapped(response.body, maxBytes, label);
   }
-  if (typeof response?.text === 'function') return response.text();
+  if (typeof response?.text === 'function') {
+    const text = await response.text();
+    const bytes = Buffer.byteLength(text, 'utf8');
+    if (bytes > maxBytes) {
+      throw new Error(
+        `${label}: non-stream body is ${bytes} bytes, over the ${maxBytes} byte cap ` +
+        '(non-stream transports cannot be capped mid-read)',
+      );
+    }
+    return text;
+  }
   throw new Error(`${label}: response exposes neither a stream nor text() to read`);
 }
 

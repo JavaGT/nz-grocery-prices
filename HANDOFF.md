@@ -4,24 +4,30 @@
 
 Run retailer price collection on this Mac and serve the completed archive to a hosted app. GitHub Actions collection has been intentionally removed.
 
-## Current agent status — 2026-09-13
+## Current agent status — 2026-09-15
 
-The latest completed automation wave is the 10:10 NZST run: the 2026-09-13
-03:30 nightly was fully healthy on all five lanes (gate `overall=0`, streak
-reset to 1/3) — the #33 catch-up retry held. This wave fixed **#71**
-(`adf98e7` — foodstuffs-mobile no longer retries deterministic 4xx; 429
-stays retryable) and **#72** (`6132f03` — auto_gtin evidenceHash hashes
-normalized GTINs, so whitespace-variant pairs stop churning every
-orchestrator run; stored pairs rewrite once then converge). Both were
-**APPROVED** by the wave's hostile review
-(`artifacts/reviews/2026-09-13-1010-hostile-review.md`) and closed; review
-follow-ups are ticketed as **#75**. **#73** (evaluate shared breadth pacing
-helper) and **#74** (investigate a one-off wrong-password-200 auth test flake
-under full-suite load) are filed, open.
+The 2026-09-15 05:00 non-grocery rotation was **healthy** (okFraction 0.88,
+streak 1) — first run with #82's in-process Shopify pacing live: first-try ok
+166/250 (was 99), 84 first-try failures all `shopify 429`, catch-up capped at
+60 healed 54. The residual cross-process burst is what the same wave then
+fixed: **#84** (`45ccf3e`) splits the nightly rotation into a Shopify lane
+capped by `--shopify-concurrency` (default 2, staggered starts) and an
+other-platforms lane at `--concurrency`; verify the 2026-09-16 05:00 health
+line shows the first-try improvement. **#85 decided: port ikea to the shared
+paced seam** (spec in the ticket; next wave can claim it). Quick-scan filed
+**#86** (server.js `#finalizeResponse` serializes undefined `_requestId` —
+latent ReferenceError on cookie-only responses), **#87** (matcher evidence
+hashes depend on argument order — confirmed pairs churn when discovery order
+flips), and **#88** (evaluate: `.text()` fallback bypasses the maxBytes cap).
+Scan: `docs/agent/reports/quick-scan-20260915.md`; review:
+`artifacts/reviews/2026-09-15-1010-hostile-review.md`. **#82/#83 closed in
+the 2026-09-14 wave; #84 closed this wave after review.** config-review
+session-mining remains deferred to follow-up **#53** (2026-09-17).
 
 Open decision/follow-up tickets currently relevant to agent work: **#50,
-#51, #52, #53, #54, #55, #57, #58, #60, #61, #68, #69, #70, #73, #74, #75**. Tickets **#33, #59, #62–#67** are closed (#66/#67 fixed in the 11:00
-wave: b5874fc, 807c3cc). Use `gh -R JavaGT/nz-grocery-prices issue list
+#51, #52, #53, #54, #55, #57, #58, #60, #61, #68, #69, #70, #73, #74, #75,
+#85, #86, #87, #88**. Tickets **#33, #59, #62–#67, #82, #83, #84** are
+closed. Use `gh -R JavaGT/nz-grocery-prices issue list
 --state open` before filing a new finding; the list above is a handoff
 snapshot, not a replacement for the tracker.
 

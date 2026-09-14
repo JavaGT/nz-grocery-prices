@@ -426,6 +426,24 @@ describe('security audit regression', () => {
         await srv.close();
       }
     });
+
+    it('hardening headers on the cookie-only finalize path', async () => {
+      const srv = await createTestServer({ records: [] });
+      try {
+        const { baseUrl, server } = srv;
+        server.get('/api/cookie-only-finalize', (ctx) => {
+          ctx.setCookie('sid', `sid=${'a'.repeat(64)}; HttpOnly; SameSite=Strict; Path=/`);
+        });
+        const res = await fetch(`${baseUrl}/api/cookie-only-finalize`, { signal: AbortSignal.timeout(5000) });
+        assert.equal(res.status, 200);
+        assert.equal(res.headers.get('x-content-type-options'), 'nosniff');
+        assert.equal(res.headers.get('x-frame-options'), 'SAMEORIGIN');
+        assert.equal(res.headers.get('referrer-policy'), 'no-referrer');
+        assert.equal(res.headers.get('vary'), 'Accept-Encoding');
+      } finally {
+        await srv.close();
+      }
+    });
   });
 
   describe('password hashing', () => {

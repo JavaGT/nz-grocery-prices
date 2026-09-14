@@ -331,6 +331,21 @@ export class Server {
     return this.#respondPlain(res, status, body, requestId, cookieHeader, acceptEncoding, freshness);
   }
 
+  // Hardening + traceability headers shared by every JSON response path
+  // (#respondPlain, #respondCached, #finalizeResponse) — one source so the
+  // set cannot drift per path again (#90).
+  #jsonHeaders(requestId) {
+    return {
+      'content-type': 'application/json',
+      'x-content-type-options': 'nosniff',
+      'x-request-id': requestId,
+      'x-frame-options': 'SAMEORIGIN',
+      'referrer-policy': 'no-referrer',
+      // Responses are compressible, so caches must key on encoding choice.
+      vary: 'Accept-Encoding',
+    };
+  }
+
   #respondPlain(res, status, body, requestId, cookieHeader, acceptEncoding, freshness) {
     const payload = { _requestId: requestId };
     const meta = freshness ? freshness() : this.#projMeta();
@@ -341,15 +356,7 @@ export class Server {
       recordsImported: meta.recordsImported,
     };
 
-    const headers = {
-      'content-type': 'application/json',
-      'x-content-type-options': 'nosniff',
-      'x-request-id': requestId,
-      'x-frame-options': 'SAMEORIGIN',
-      'referrer-policy': 'no-referrer',
-      // Responses are compressible, so caches must key on encoding choice.
-      vary: 'Accept-Encoding',
-    };
+    const headers = this.#jsonHeaders(requestId);
     if (cookieHeader) headers['set-cookie'] = cookieHeader;
 
     if (body && typeof body === 'object' && body.constructor === Object && body.retryAfter) {
@@ -409,14 +416,7 @@ export class Server {
       return this.#respondPlain(res, status, b, requestId, cookieHeader, acceptEncoding, freshness);
     }
 
-    const headers = {
-      'content-type': 'application/json',
-      'x-content-type-options': 'nosniff',
-      'x-request-id': requestId,
-      'x-frame-options': 'SAMEORIGIN',
-      'referrer-policy': 'no-referrer',
-      vary: 'Accept-Encoding',
-    };
+    const headers = this.#jsonHeaders(requestId);
     if (cookieHeader) headers['set-cookie'] = cookieHeader;
 
     const now = this.#clock();
@@ -478,11 +478,13 @@ export class Server {
     res.end(out);
   }
 
+  // Ack for a handler that set a cookie and returned no body. Same header
+  // set as every other JSON response; the body stays exactly
+  // `{ _requestId }` — `_freshness` describes archive data payloads, and
+  // adding it here would couple auth actions to a projection `_meta` read
+  // (#90).
   #finalizeResponse(res, status, requestId, cookieHeader) {
-    const headers = {
-      'content-type': 'application/json',
-      'x-request-id': requestId,
-    };
+    const headers = this.#jsonHeaders(requestId);
     if (cookieHeader) headers['set-cookie'] = cookieHeader;
     res.writeHead(status, headers);
     res.end(JSON.stringify({ _requestId: requestId }));

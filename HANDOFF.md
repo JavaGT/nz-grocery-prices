@@ -28,7 +28,7 @@ session-mining remains deferred to follow-up **#53** (2026-09-17).
 
 Open decision/follow-up tickets currently relevant to agent work: **#50,
 #51, #52, #53, #54, #55, #57, #58, #60, #61, #68, #69, #70, #73, #74, #75,
-#85, #86, #87, #88**. Tickets **#33, #59, #62–#67, #82, #83, #84** are
+#85, #86, #87, #88, #89**. Tickets **#33, #59, #62–#67, #82, #83, #84** are
 closed. Use `gh -R JavaGT/nz-grocery-prices issue list
 --state open` before filing a new finding; the list above is a handoff
 snapshot, not a replacement for the tracker.

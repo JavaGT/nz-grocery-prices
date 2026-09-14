@@ -32,12 +32,15 @@
  * Retailer hosts are paced at the shared HTTP layer (retailers/_lib/http.js
  * per-origin gap) — some platforms (Shopify's shared edge) throttle per
  * client IP across all their stores, so an unpaced sweep over many hosts
- * 429s the rest of the batch.
+ * 429s the rest of the batch. Pacing is per PROCESS and dies with each
+ * child, so the runner also caps how many Shopify children collect at once
+ * (--shopify-concurrency, default 2; starts staggered by the shared gap)
+ * and runs every other platform at --concurrency.
  *
  * Usage:
  *   node scripts/retailers-nightly.js [--batch N] [--concurrency K]
- *     [--timeout-s S] [--max-observations M] [--min-ok-fraction F]
- *     [--slugs a,b,c] [--dry-run]
+ *     [--shopify-concurrency K] [--timeout-s S] [--max-observations M]
+ *     [--min-ok-fraction F] [--slugs a,b,c] [--dry-run]
  * npm script: `retailers:nightly`.
  */
 
@@ -56,6 +59,9 @@ import { fileURLToPath } from "node:url";
 import { parseObservation } from "../src/domain/observation.js";
 import { JsonlObservationRepository } from "../src/repository.js";
 import { assertNotLiveArchive } from "./lib/breadth-helpers.js";
+// Derived from the shared transport gap so child starts and in-process
+// pacing stay on one definition of "too fast" (duplication is the enemy).
+import { DEFAULT_REQUEST_GAP_MS } from "../retailers/_lib/http.js";
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const DEFAULT_HEALTH_LOG = join(REPO_ROOT, "data/logs/nz-grocery-retailers.health.jsonl");
@@ -72,6 +78,7 @@ export function parseArgs(argv) {
     // 497-store roster every 2 nights; the catch-up budget scales with it.
     batch: 250,
     concurrency: 4,
+    shopifyConcurrency: 2,
     timeoutS: 180,
     maxObservations: 500,
     minOkFraction: 0.8,
@@ -90,6 +97,7 @@ export function parseArgs(argv) {
   const valueFlags = new Set([
     "batch",
     "concurrency",
+    "shopify-concurrency",
     "timeout-s",
     "max-observations",
     "min-ok-fraction",
@@ -120,6 +128,7 @@ export function parseArgs(argv) {
   }
   out.batch = Number(out.batch);
   out.concurrency = Number(out.concurrency);
+  out.shopifyConcurrency = Number(out.shopifyConcurrency);
   out.timeoutS = Number(out.timeoutS);
   out.maxObservations = Number(out.maxObservations);
   out.minOkFraction = Number(out.minOkFraction);
@@ -152,6 +161,34 @@ export function planBatch(slugs, cursor, batchSize) {
   const window = [];
   for (let i = 0; i < take; i += 1) window.push(slugs[(from + i) % slugs.length]);
   return { from, window, nextCursor: (from + take) % slugs.length };
+}
+
+/**
+ * Whether a slug's adapter rides the shared Shopify platform chain
+ * (_lib/shopify.js) and therefore Shopify's per-IP edge budget. Text-scan
+ * over every .js file in the slug dir — never import index.js at
+ * orchestration time, and scan past index.js so an adapter that re-exports
+ * through a local client file still classifies as Shopify. Uncertain
+ * misses land in the uncapped lane (the failure mode), while a stray
+ * mention in a non-Shopify adapter only slows that one child.
+ */
+export function slugUsesShopify(retailersDir, slug) {
+  const dir = join(retailersDir, slug);
+  let entries;
+  try {
+    entries = readdirSync(dir);
+  } catch {
+    return false;
+  }
+  for (const entry of entries) {
+    if (!entry.endsWith(".js")) continue;
+    try {
+      if (readFileSync(join(dir, entry), "utf8").includes("_lib/shopify")) return true;
+    } catch {
+      // Unreadable source: treat as non-Shopify rather than failing the run.
+    }
+  }
+  return false;
 }
 
 /**
@@ -240,7 +277,14 @@ export async function runRetailersNightly(overrides = {}) {
   const runLog = (line) => appendFileSync(opts.runLog, `${line}\n`);
 
   const startedAt = Date.now();
-  runLog(`=== retailers-nightly start ${stamp} runId=${runId} mode=${rotation ? `rotation window=${from}+${window.length}` : `slugs=${window.length}`} ===`);
+  // Split the window once per run: Shopify children share one per-IP edge
+  // budget, so they run in their own capped lane; everything else keeps the
+  // plain --concurrency pool.
+  const isShopifySlug = opts.isShopifySlug ?? ((slug) => slugUsesShopify(opts.retailersDir, slug));
+  const shopifyQueue = [];
+  const otherQueue = [];
+  for (const slug of window) (isShopifySlug(slug) ? shopifyQueue : otherQueue).push(slug);
+  runLog(`=== retailers-nightly start ${stamp} runId=${runId} mode=${rotation ? `rotation window=${from}+${window.length}` : `slugs=${window.length}`} shopify=${shopifyQueue.length}@${opts.shopifyConcurrency} other=${otherQueue.length} ===`);
 
   const results = new Map();
   const collectOne = async (slug) => {
@@ -276,21 +320,29 @@ export async function runRetailersNightly(overrides = {}) {
     return result;
   };
 
-  let cursorIdx = 0;
-  const workers = Array.from({ length: Math.max(1, Math.min(opts.concurrency, window.length)) }, async () => {
-    while (cursorIdx < window.length) {
-      const slug = window[cursorIdx];
-      cursorIdx += 1;
-      await collectOne(slug);
-    }
-  });
-  await Promise.all(workers);
+  const sleep = opts.sleep ?? ((ms) => new Promise((resolveSleep) => setTimeout(resolveSleep, ms)));
+  const runQueue = (queue, limit, startStaggerMs = 0) => {
+    let idx = 0;
+    return Array.from({ length: Math.max(1, Math.min(limit, queue.length)) }, async (_, workerIdx) => {
+      // Stagger sibling Shopify child starts by the shared gap so their
+      // first page-1 requests do not land on the same instant (#84).
+      if (startStaggerMs > 0 && workerIdx > 0) await sleep(startStaggerMs * workerIdx);
+      while (idx < queue.length) {
+        const slug = queue[idx];
+        idx += 1;
+        await collectOne(slug);
+      }
+    });
+  };
+  await Promise.all([
+    ...runQueue(shopifyQueue, opts.shopifyConcurrency, DEFAULT_REQUEST_GAP_MS),
+    ...runQueue(otherQueue, opts.concurrency),
+  ]);
 
   // Catch-up retry (breadth BREADTH-17 convention): a slug that lost its
   // collection to a transient 429/5xx stretch gets exactly one retry after
   // a cool-down, serially. Health lines are appended per attempt and the
   // LAST line per slug per run is the verdict, so a healed retry counts.
-  const sleep = opts.sleep ?? ((ms) => new Promise((resolveSleep) => setTimeout(resolveSleep, ms)));
   let retried = 0;
   let healed = 0;
   const unhealthy = window.filter((slug) => {

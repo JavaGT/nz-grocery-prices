@@ -10,17 +10,21 @@ const {
   classifyCollect,
   runRetailersNightly,
   runIdFor,
+  slugUsesShopify,
   streakFromSummaries,
   parseArgs,
 } = await import("../scripts/retailers-nightly.js");
+const { DEFAULT_REQUEST_GAP_MS } = await import("../retailers/_lib/http.js");
 
 test("defaults: 250-slug nightly batches with a proportional catch-up budget", () => {
   const opts = parseArgs([]);
   assert.equal(opts.batch, 250, "owner-set 2026-09-13: full roster every 2 nights");
   assert.equal(opts.catchupMax, 60, "retry budget scales with the batch");
+  assert.equal(opts.shopifyConcurrency, 2, "#84: Shopify children share one per-IP budget");
   // Explicit flags still win over the defaults.
   assert.equal(parseArgs(["--batch", "60"]).batch, 60);
   assert.equal(parseArgs(["--catchup-max", "20"]).catchupMax, 20);
+  assert.equal(parseArgs(["--shopify-concurrency", "3"]).shopifyConcurrency, 3);
 });
 
 async function makeRosterDir(slugs) {
@@ -42,6 +46,81 @@ function fakeCollect(results) {
     },
   };
 }
+
+test("slugUsesShopify text-scans the slug's sources without importing them", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "retailers-shopify-class-"));
+  try {
+    await mkdir(join(dir, "direct"), { recursive: true });
+    await writeFile(
+      join(dir, "direct", "index.js"),
+      'import { ShopifyCatalogClient } from "../_lib/shopify.js";\n',
+      "utf8",
+    );
+    await mkdir(join(dir, "indirect"), { recursive: true });
+    await writeFile(join(dir, "indirect", "index.js"), 'export { client } from "./client.js";\n', "utf8");
+    await writeFile(join(dir, "indirect", "client.js"), 'import { getJson } from "../_lib/shopify.js";\n', "utf8");
+    await mkdir(join(dir, "plain"), { recursive: true });
+    await writeFile(join(dir, "plain", "index.js"), 'import { getJson } from "../_lib/http.js";\n', "utf8");
+    assert.equal(slugUsesShopify(dir, "direct"), true, "direct _lib/shopify import");
+    assert.equal(slugUsesShopify(dir, "indirect"), true, "re-export through a local client file");
+    assert.equal(slugUsesShopify(dir, "plain"), false, "shared transport alone is not Shopify");
+    assert.equal(slugUsesShopify(dir, "missing"), false, "absent slug dir classifies non-Shopify");
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("nightly runs two lanes: Shopify children capped and staggered, others at --concurrency", async () => {
+  const retailersDir = await makeRosterDir(["s1", "s2", "s3", "s4", "o1", "o2"]);
+  const work = await mkdtemp(join(tmpdir(), "retailers-nightly-lanes-"));
+  try {
+    const inFlight = { shopify: 0, other: 0 };
+    const maxInFlight = { shopify: 0, other: 0 };
+    const sleeps = [];
+    const collected = [];
+    const track = (lane) => async (slug) => {
+      inFlight[lane] += 1;
+      maxInFlight[lane] = Math.max(maxInFlight[lane], inFlight[lane]);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      inFlight[lane] -= 1;
+      collected.push(slug);
+      return { exitCode: 0, stdout: "wrote 5 observations (0 rejected)" };
+    };
+    const summary = await runRetailersNightly({
+      retailersDir,
+      archiveDir: join(work, "non-grocery"),
+      combinedArchive: join(work, "non-grocery.jsonl"),
+      stateFile: join(work, "state", "cursor"),
+      healthLog: join(work, "logs", "health.jsonl"),
+      runLog: join(work, "logs", "run.log"),
+      slugsOverride: ["s1", "s2", "s3", "s4", "o1", "o2"],
+      concurrency: 2,
+      shopifyConcurrency: 2,
+      catchup: 0,
+      sleep: async (ms) => {
+        sleeps.push(ms);
+      },
+      isShopifySlug: (slug) => slug.startsWith("s"),
+      collectSlug: (slug) => (slug.startsWith("s") ? track("shopify")(slug) : track("other")(slug)),
+      importSlug: async () => 1,
+    });
+    assert.equal(summary.healthy, true);
+    assert.equal(summary.attempted, 6);
+    assert.equal(maxInFlight.shopify, 2, "Shopify lane never exceeds --shopify-concurrency");
+    assert.ok(maxInFlight.other <= 2, "other lane never exceeds --concurrency");
+    assert.equal(collected.length, 6, "both lanes drain their queues fully");
+    assert.deepEqual(
+      sleeps.filter((ms) => ms === DEFAULT_REQUEST_GAP_MS),
+      [DEFAULT_REQUEST_GAP_MS],
+      "exactly one sibling Shopify child is staggered by the shared gap",
+    );
+    const runLogText = await readFile(join(work, "logs", "run.log"), "utf8");
+    assert.match(runLogText, /start .* shopify=4@2 other=2 ===/);
+  } finally {
+    await rm(retailersDir, { recursive: true, force: true });
+    await rm(work, { recursive: true, force: true });
+  }
+});
 
 test("listRoster keeps only collect.js folders, sorted, excluding _lib and dotdirs", async () => {
   const dir = await mkdtemp(join(tmpdir(), "retailers-roster-"));

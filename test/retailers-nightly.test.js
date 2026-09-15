@@ -133,6 +133,14 @@ test("summary health fails the night when a snapshot import throws, even with a 
   const retailersDir = await makeRosterDir(["a", "b"]);
   const work = await mkdtemp(join(tmpdir(), "retailers-nightly-importfail-"));
   try {
+    // Seed one prior healthy night so the streak assertion proves
+    // non-advance, not an empty-log default.
+    const logsDir = join(work, "logs");
+    await mkdir(logsDir, { recursive: true });
+    await writeFile(
+      join(logsDir, "health.jsonl"),
+      `${JSON.stringify({ phase: "summary", runId: "prior-night", healthy: true })}\n`,
+    );
     const summary = await runRetailersNightly({
       retailersDir,
       archiveDir: join(work, "non-grocery"),
@@ -154,7 +162,7 @@ test("summary health fails the night when a snapshot import throws, even with a 
     assert.equal(summary.okFraction, 1);
     assert.equal(summary.importFailed, 1);
     assert.equal(summary.healthy, false, "import failure must fail the night, not just collection outcomes");
-    assert.equal(summary.streak, 0);
+    assert.equal(summary.streak, 0, "unhealthy night must zero the streak field, not carry the prior count");
     const runLogText = await readFile(join(work, "logs", "run.log"), "utf8");
     assert.match(runLogText, /a import-failed disk full/);
     assert.match(runLogText, /done overall=1/, "unhealthy night must exit-signaled nonzero in the run log");

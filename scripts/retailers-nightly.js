@@ -23,7 +23,10 @@
  * slug attempt), "import" (one per slug with a fresh snapshot), "summary"
  * (one per run — the verdict line; the streak counts consecutive healthy
  * summaries). A run is healthy when at least --min-ok-fraction (default
- * 0.8) of the attempted slugs collected >= 1 valid observation. Failed or
+ * 0.8) of the attempted slugs collected >= 1 valid observation AND every
+ * attempted snapshot import succeeded (importFailed === 0) — a collected
+ * night whose snapshots never land in the combined archive is not a
+ * healthy night. Failed or
  * timed-out slugs get ONE catch-up retry after a cool-down
  * (--catchup-delay-s, default 300; --catchup 0 disables; --catchup-max
  * caps the retry list) — breadth BREADTH-17 semantics: the last collect
@@ -419,7 +422,10 @@ export async function runRetailersNightly(overrides = {}) {
   const priorSummaries = existsSync(opts.healthLog)
     ? readFileSync(opts.healthLog, "utf8").split("\n")
     : [];
-  const streak = streakFromSummaries([...priorSummaries]) + (healthy ? 1 : 0);
+  // prior + (healthy ? 1 : 0) returned the PRIOR streak on unhealthy runs;
+  // force 0 so the summary field matches the true post-append count (the
+  // next run's streakFromSummaries breaks at this unhealthy line anyway).
+  const streak = healthy ? streakFromSummaries([...priorSummaries]) + 1 : 0;
 
   const summary = {
     phase: "summary",

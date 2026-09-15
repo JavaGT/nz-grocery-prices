@@ -307,6 +307,14 @@ This writes a dated Markdown report under `reports/`. It reports actual store
 contexts and keeps pilot coverage separate from the claim of collecting every
 store.
 
+> **Retired path (historical).** The 4:00am `nz.grocery-prices.archive`
+> LaunchDaemon below is not installed on the current machine and is superseded
+> by two user LaunchAgents: the 3:30am breadth agent
+> (`sh ops/install-breadth-agent.sh`, section above) and the 5:00am non-grocery
+> rotation agent (`sh ops/install-retailers-agent.sh`, command map). These
+> steps are kept only as a reference for a headless machine that specifically
+> wants a system daemon.
+
 To schedule it at 4:00am on a headless macOS collector (including one reached
 over SSH), use a system `LaunchDaemon`, not a GUI `LaunchAgent`:
 

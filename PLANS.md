@@ -336,6 +336,13 @@ Executed P0.1 (verify baseline) and P0.2 (verify dirty state), then implemented 
 
 ## [2026-07-16 20:30] Deal Signal Runtime Computation & Verification
 
+> **SUPERSEDED 2026-09-06 (owner override) — do not follow this entry:** deals
+> are pre-materialized into `deal_signals` during the rebuild (landed in
+> e58303b, 2026-09-09); `/api/deals` reads the materialized rows and no longer
+> computes at runtime. See DECISIONLOG (2026-09-06 override, 2026-09-09
+> completion) and `docs/agent/project-map.md`. This entry is retained as a
+> dated journal record of the reversed decision.
+
 ### Progress
 
 - Rewrote `listDeals` handler to compute deals at runtime using `calculateSales()`

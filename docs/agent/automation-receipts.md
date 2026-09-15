@@ -67,5 +67,12 @@ prefer the injected values and note that in the receipt.
 - Receipts link tickets; they never replace them — follow-ups belong in
   GitHub issues, referenced by number.
 - One receipt per attempt; append-only. Never rewrite a prior day's receipt.
+- **next_action disposition (no silent starvation):** each wave must claim
+  every ticket named in the prior receipt's `next_action` or re-defer it
+  with a one-line reason carried into the new `next_action`. New playbook
+  findings do not outrank carried items by default. A silently dropped
+  `next_action` item is a receipt defect (found 2026-09-16, #98: #85 was
+  deferred across three receipts without a reason while fresh findings
+  were taken instead).
 - Friction encountered during the run goes in
   `~/.config/opencode/pain-journals/nz-grocery-prices.md` (one dated line).

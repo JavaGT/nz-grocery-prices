@@ -279,11 +279,14 @@ app's live archive:
 npm run breadth:nightly
 ```
 
-It runs PAK'nSAVE, New World, FreshChoice, Warehouse, and Woolworths in
-sequence, writing to `data/breadth-pilot-*.jsonl`. FreshChoice and Warehouse
-resume from manifests; Woolworths walks all departments for its single
-anonymous fulfilment store each night. This is live network collection and
-does not update `data/prices.jsonl`.
+It runs PAK'nSAVE, New World, FreshChoice, Warehouse, and Woolworths as four
+parallel lanes (PAK'nSAVE→New World serial on the shared Foodstuffs host;
+FreshChoice, Warehouse, and Woolworths overlapped on their own hosts),
+writing to `data/breadth-pilot-*.jsonl`. FreshChoice resumes from its
+discovery manifest (full re-walk on the 3-day TTL); Warehouse re-crawls fresh
+every run (`--resume` opts back in for crashed manual crawls); Woolworths
+walks all departments for its single anonymous fulfilment store each night.
+This is live network collection and does not update `data/prices.jsonl`.
 
 To schedule it at 3:30am on a macOS collector, run the one-time installer; it
 fills in the current repository path and installs a 3:30am user LaunchAgent
@@ -308,12 +311,13 @@ contexts and keeps pilot coverage separate from the claim of collecting every
 store.
 
 > **Retired path (historical).** The 4:00am `nz.grocery-prices.archive`
-> LaunchDaemon below is not installed on the current machine and is superseded
-> by two user LaunchAgents: the 3:30am breadth agent
-> (`sh ops/install-breadth-agent.sh`, section above) and the 5:00am non-grocery
-> rotation agent (`sh ops/install-retailers-agent.sh`, command map). These
-> steps are kept only as a reference for a headless machine that specifically
-> wants a system daemon.
+> LaunchDaemon below is not installed on the current machine, and nothing
+> replaced its `data/prices.jsonl` publish. The current collection paths write
+> separate archives: the 3:30am breadth agent (`sh ops/install-breadth-agent.sh`,
+> section above) into `data/breadth-pilot-*.jsonl`, and the 5:00am non-grocery
+> rotation agent (`sh ops/install-retailers-agent.sh`, command map) into
+> `data/non-grocery.jsonl`. These steps are kept only as a reference for a
+> headless machine that specifically wants a system daemon.
 
 To schedule it at 4:00am on a headless macOS collector (including one reached
 over SSH), use a system `LaunchDaemon`, not a GUI `LaunchAgent`:

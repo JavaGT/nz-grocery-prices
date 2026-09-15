@@ -203,7 +203,9 @@ sidecar index snapshot (issue #7, design notes there).
 Install `ops/install-breadth-agent.sh` when scheduling is wanted. It installs a
 3:30am user LaunchAgent from
 `ops/nz.grocery-prices.breadth.agent.plist.template` and deliberately does not
-write the app's authoritative `data/prices.jsonl` archive.
+write the app's authoritative `data/prices.jsonl` archive. The nightly
+non-grocery rotation is scheduled separately: `sh ops/install-retailers-agent.sh`
+installs a 5:00am user LaunchAgent (see `docs/agent/command-map.md`).
 
 Health rules (hardened 2026-09-05 after two silent/lost pilot nights): a
 lane is unhealthy unless it collects at least its `--min-expected-products`

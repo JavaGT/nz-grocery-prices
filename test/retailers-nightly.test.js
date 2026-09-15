@@ -129,6 +129,41 @@ test("nightly runs two lanes: Shopify children capped and staggered, others at -
   }
 });
 
+test("summary health fails the night when a snapshot import throws, even with a perfect collect", async () => {
+  const retailersDir = await makeRosterDir(["a", "b"]);
+  const work = await mkdtemp(join(tmpdir(), "retailers-nightly-importfail-"));
+  try {
+    const summary = await runRetailersNightly({
+      retailersDir,
+      archiveDir: join(work, "non-grocery"),
+      combinedArchive: join(work, "non-grocery.jsonl"),
+      stateFile: join(work, "state", "cursor"),
+      healthLog: join(work, "logs", "health.jsonl"),
+      runLog: join(work, "logs", "run.log"),
+      slugsOverride: ["a", "b"],
+      concurrency: 2,
+      catchup: 0,
+      isShopifySlug: () => false,
+      collectSlug: async () => ({ exitCode: 0, stdout: "wrote 5 observations (0 rejected)" }),
+      importSlug: async (slug) => {
+        if (slug === "a") throw new Error("disk full");
+        return 1;
+      },
+    });
+    assert.equal(summary.ok, 2, "collect side was perfect — the health flip must come from the import");
+    assert.equal(summary.okFraction, 1);
+    assert.equal(summary.importFailed, 1);
+    assert.equal(summary.healthy, false, "import failure must fail the night, not just collection outcomes");
+    assert.equal(summary.streak, 0);
+    const runLogText = await readFile(join(work, "logs", "run.log"), "utf8");
+    assert.match(runLogText, /a import-failed disk full/);
+    assert.match(runLogText, /done overall=1/, "unhealthy night must exit-signaled nonzero in the run log");
+  } finally {
+    await rm(retailersDir, { recursive: true, force: true });
+    await rm(work, { recursive: true, force: true });
+  }
+});
+
 test("listRoster keeps only collect.js folders, sorted, excluding _lib and dotdirs", async () => {
   const dir = await mkdtemp(join(tmpdir(), "retailers-roster-"));
   try {

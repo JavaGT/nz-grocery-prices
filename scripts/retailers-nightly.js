@@ -411,7 +411,10 @@ export async function runRetailersNightly(overrides = {}) {
   }
   const attempted = window.length;
   const okFraction = attempted === 0 ? 1 : tallies.ok / attempted;
-  const healthy = okFraction >= opts.minOkFraction;
+  // Import failures fail the night too: ok/empty promised a completed
+  // snapshot write, so a rejected import means collected data is missing
+  // from the combined archive even though every collect exited green.
+  const healthy = okFraction >= opts.minOkFraction && importFailed === 0;
 
   const priorSummaries = existsSync(opts.healthLog)
     ? readFileSync(opts.healthLog, "utf8").split("\n")

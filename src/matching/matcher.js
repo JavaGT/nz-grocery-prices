@@ -10,41 +10,47 @@ export function canonicalPair(idA, idB) {
   return idA < idB ? [idA, idB] : [idB, idA];
 }
 
+// Hash pair evidence over the products in canonical ID order (the same
+// discipline canonicalPair applies to the pair IDs) so the same two products
+// arriving in reverse discovery order keep one stable evidence hash instead
+// of churning the persisted pair on every orchestrator run. `extractors`
+// each map the pair to one evidence field, hashed per field as A\x00B with
+// fields joined by \x00 — the same byte layout the hashers always emitted.
+function hashPairEvidence(productA, productB, extractors) {
+  const [first, second] = productA.id < productB.id
+    ? [productA, productB]
+    : [productB, productA];
+  const hash = createHash('sha256');
+  extractors.forEach((extract, i) => {
+    if (i > 0) hash.update('\x00');
+    hash.update(extract(first));
+    hash.update('\x00');
+    hash.update(extract(second));
+  });
+  return hash.digest('hex');
+}
+
 export function evidenceHashForGtin(productA, productB) {
   // Hash the normalized GTINs — the identity findGtinMatches grouped the
   // pair by — so raw strings differing only by whitespace yield one stable
   // hash instead of churning the pair on every orchestrator run.
-  const a = normalizeGTIN(productA.gtin) ?? String(productA.gtin ?? '');
-  const b = normalizeGTIN(productB.gtin) ?? String(productB.gtin ?? '');
-  return createHash('sha256')
-    .update(a)
-    .update('\x00')
-    .update(b)
-    .digest('hex');
+  return hashPairEvidence(productA, productB, [
+    (product) => normalizeGTIN(product.gtin) ?? String(product.gtin ?? ''),
+  ]);
 }
 
 export function evidenceHashForSourceId(productA, productB) {
-  return createHash('sha256')
-    .update(String(productA.source_id || ''))
-    .update('\x00')
-    .update(String(productB.source_id || ''))
-    .digest('hex');
+  return hashPairEvidence(productA, productB, [
+    (product) => String(product.source_id || ''),
+  ]);
 }
 
 export function evidenceHashForFuzzy(productA, productB) {
-  return createHash('sha256')
-    .update(String(productA.name || ''))
-    .update('\x00')
-    .update(String(productB.name || ''))
-    .update('\x00')
-    .update(String(productA.brand || ''))
-    .update('\x00')
-    .update(String(productB.brand || ''))
-    .update('\x00')
-    .update(String(productA.size || ''))
-    .update('\x00')
-    .update(String(productB.size || ''))
-    .digest('hex');
+  return hashPairEvidence(productA, productB, [
+    (product) => String(product.name || ''),
+    (product) => String(product.brand || ''),
+    (product) => String(product.size || ''),
+  ]);
 }
 
 export function findGtinMatches(products) {

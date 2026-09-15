@@ -246,6 +246,37 @@ describe('findFuzzyCandidates', () => {
     }
   });
 
+  it('keeps evidence hashes stable under reversed product order (#87)', () => {
+    const a = product({
+      id: 'a:1',
+      name: 'Anchor Milk',
+      brand: 'Anchor',
+      size: '1L',
+      gtin: '9412345678901',
+      source_id: 'p-1',
+      retailer_id: 'paknsave',
+    });
+    const b = product({
+      id: 'b:2',
+      name: 'Anchor Milk',
+      brand: 'Anchor',
+      size: '1L',
+      gtin: '9412345678901',
+      source_id: 'p-1',
+      retailer_id: 'newworld',
+    });
+
+    assert.equal(evidenceHashForGtin(a, b), evidenceHashForGtin(b, a));
+    assert.equal(evidenceHashForSourceId(a, b), evidenceHashForSourceId(b, a));
+    assert.equal(evidenceHashForFuzzy(a, b), evidenceHashForFuzzy(b, a));
+
+    const forward = findFuzzyCandidates([a, b]);
+    const reverse = findFuzzyCandidates([b, a]);
+    assert.equal(forward.length, 1);
+    assert.equal(reverse.length, 1);
+    assert.equal(forward[0].evidenceHash, reverse[0].evidenceHash);
+  });
+
   it('produces scoreBreakdown on each candidate', () => {
     const products = [
       product({ id: 'a:1', name: 'Anchor Blue Milk', brand: 'Anchor', size: '1L', retailer_id: 'paknsave' }),

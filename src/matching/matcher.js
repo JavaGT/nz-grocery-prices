@@ -11,11 +11,15 @@ export function canonicalPair(idA, idB) {
 }
 
 // Hash pair evidence over the products in canonical ID order (the same
-// discipline canonicalPair applies to the pair IDs) so the same two products
-// arriving in reverse discovery order keep one stable evidence hash instead
-// of churning the persisted pair on every orchestrator run. `extractors`
-// each map the pair to one evidence field, hashed per field as A\x00B with
-// fields joined by \x00 — the same byte layout the hashers always emitted.
+// discipline canonicalPair applies to the pair IDs) so evidence hashing is
+// order-independent. Fuzzy evidence is where argument order historically
+// bit: distinct names/brands/sizes hashed in argument order churned
+// candidate pairs when discovery order flipped. GTIN and source-id pairs
+// share their group key, so their hashes were already value-symmetric —
+// canonical ordering keeps the three hashers uniform and guards future
+// evidence fields. `extractors` each map the pair to one evidence field,
+// hashed per field as A\x00B with fields joined by \x00 — the same byte
+// layout the hashers always emitted.
 function hashPairEvidence(productA, productB, extractors) {
   const [first, second] = productA.id < productB.id
     ? [productA, productB]

@@ -247,22 +247,26 @@ describe('findFuzzyCandidates', () => {
   });
 
   it('keeps evidence hashes stable under reversed product order (#87)', () => {
+    // Distinct per-product values are load-bearing: with identical values the
+    // pre-#87 argument-order hashers were already symmetric and this test
+    // would prove nothing. Size/gtin/source_id differ per product, name+brand
+    // match so the fuzzy pair is still a candidate.
     const a = product({
       id: 'a:1',
       name: 'Anchor Milk',
       brand: 'Anchor',
       size: '1L',
       gtin: '9412345678901',
-      source_id: 'p-1',
+      source_id: 'p-42',
       retailer_id: 'paknsave',
     });
     const b = product({
       id: 'b:2',
       name: 'Anchor Milk',
       brand: 'Anchor',
-      size: '1L',
-      gtin: '9412345678901',
-      source_id: 'p-1',
+      size: '1 litre',
+      gtin: '9493989579324',
+      source_id: 'nw-77',
       retailer_id: 'newworld',
     });
 

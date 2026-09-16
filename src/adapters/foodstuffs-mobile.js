@@ -9,9 +9,10 @@
  * minus 60s margin. In-flight auth promise is shared so N concurrent first
  * calls produce exactly one login request.
  *
- * Every request goes through the injected `fetch`. This client owns pacing
- * (#pace floor) and attempt-level retries (#request) — callers must not
- * retry or pace on top of it (#82: stacked pacing 429s the shared edge).
+ * Every request goes through the injected `fetch`. This client owns the
+ * per-request pacing floor (#pace) and attempt-level retries for retryable
+ * statuses (#request); breadth walkers may run their own retry rounds on
+ * top of those attempts (see scripts/foodstuffs-mobile-breadth.js).
  */
 
 import { toPriceObservation } from "./foodstuffs.js";

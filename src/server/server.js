@@ -196,7 +196,14 @@ export class Server {
       const name = trimmed.slice(0, sep).trim();
       const value = trimmed.slice(sep + 1).trim();
       if (name && value) {
-        cookies[name] = decodeComponent(value, `cookie "${name}"`);
+        // Undecodable cookie values skip the pair (matching the `sep <= 0`
+        // discipline) — one malformed cookie must not fail the whole request.
+        // Route-path decoding is the strict 400 path (#94).
+        try {
+          cookies[name] = decodeURIComponent(value);
+        } catch {
+          continue;
+        }
       }
     }
     return cookies;

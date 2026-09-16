@@ -523,14 +523,14 @@ describe('public API server', () => {
       }
     });
 
-    it('400 (not 500) for malformed percent-encoding in a cookie value (#94)', async () => {
+    it('skips a malformed cookie pair instead of failing the request (#94)', async () => {
       const srv = await createTestServer({ records: [] });
       try {
         const { status, body } = await fetchJson(`${srv.baseUrl}/api/watch-list`, {
           headers: { Cookie: 'sid=%zz' }
         });
-        assert.equal(status, 400);
-        assert.equal(body.error.code, 'BAD_REQUEST');
+        assert.equal(status, 401);
+        assert.equal(body.error.code, 'UNAUTHORIZED');
       } finally {
         await srv.close();
       }

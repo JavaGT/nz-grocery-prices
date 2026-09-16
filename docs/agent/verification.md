@@ -17,6 +17,11 @@ No ESLint or TypeScript compiler exists. `npm run check` is the type gate.
 
 ## Targeted verification by layer
 
+Never pass a bare directory to `node --test` on this machine's Node build —
+the runner executes the directory itself as a failing test
+(MODULE_NOT_FOUND). Spell the glob or files exactly as the table shows
+(struck twice in the pain journal, 2026-09-15 and 2026-09-16).
+
 | Touched layer | Run |
 |---|---|
 | Agent docs/config only (`AGENTS.md`, `HANDOFF.md`, `docs/agent/`) | `git diff --check && npm run check && npm test` (no source-layer targeted test applies) |

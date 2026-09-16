@@ -106,5 +106,14 @@ call retailer APIs. Re-run after each nightly archive growth to watch trends.
 ## Verify after a change
 
 1. `npm run check` (syntax)
-2. `npm test` (full suite) — or the targeted file/dir for the layer you touched
+2. `npm test` (full suite) — or the targeted test files for the layer you
+   touched (never a bare directory — see `verification.md`)
 3. `npm run pack:check` if you changed `package.json` `files` or exports
+
+## Filing tickets (gh)
+
+`gh issue create` aborts entirely when a `--label` value does not exist
+(recurring friction; struck 2026-09-16). This repo's labels are the 9 GitHub
+defaults plus `collection` — nothing else. The `[area]` prefix in ticket
+titles (`[collection]`, `[quick-scan]`, `[config-review]`, `[server]`, …) is
+a title convention, NOT a label: pass only a label from that list (or none).

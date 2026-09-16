@@ -9,8 +9,9 @@
  * minus 60s margin. In-flight auth promise is shared so N concurrent first
  * calls produce exactly one login request.
  *
- * Every request goes through the injected `fetch` — the caller (crawler
- * bridge) owns pacing and retry.
+ * Every request goes through the injected `fetch`. This client owns pacing
+ * (#pace floor) and attempt-level retries (#request) — callers must not
+ * retry or pace on top of it (#82: stacked pacing 429s the shared edge).
  */
 
 import { toPriceObservation } from "./foodstuffs.js";

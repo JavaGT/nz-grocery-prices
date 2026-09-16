@@ -57,6 +57,17 @@ export class StatusError extends Error {
   }
 }
 
+// Client-supplied strings (route params, cookie values) can carry invalid
+// percent-escapes (`%zz`); decodeURIComponent would throw a raw URIError that
+// the request loop would map to 500. Reject the request as 400 instead.
+function decodeComponent(value, what) {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    throw new StatusError(400, 'BAD_REQUEST', `Malformed percent-encoding in ${what}`);
+  }
+}
+
 // Marks a handler result as byte-stable for a window of time so the transport
 // layer can reuse the serialized JSON and compressed bytes across requests
 // instead of re-running JSON.stringify + compression per response. Handlers
@@ -185,7 +196,7 @@ export class Server {
       const name = trimmed.slice(0, sep).trim();
       const value = trimmed.slice(sep + 1).trim();
       if (name && value) {
-        cookies[name] = decodeURIComponent(value);
+        cookies[name] = decodeComponent(value, `cookie "${name}"`);
       }
     }
     return cookies;
@@ -249,7 +260,7 @@ export class Server {
         const m = route.re.exec(pathname);
         if (m) {
           const params = {};
-          route.names.forEach((name, i) => { params[name] = decodeURIComponent(m[i + 1]); });
+          route.names.forEach((name, i) => { params[name] = decodeComponent(m[i + 1], `path parameter "${name}"`); });
           matched = { handler: route.handler, params };
           break;
         }

@@ -512,6 +512,30 @@ describe('public API server', () => {
       }
     });
 
+    it('400 (not 500) for malformed percent-encoding in a path parameter (#94)', async () => {
+      const srv = await createTestServer({ records: [] });
+      try {
+        const { status, body } = await fetchJson(`${srv.baseUrl}/api/products/%zz`);
+        assert.equal(status, 400);
+        assert.equal(body.error.code, 'BAD_REQUEST');
+      } finally {
+        await srv.close();
+      }
+    });
+
+    it('400 (not 500) for malformed percent-encoding in a cookie value (#94)', async () => {
+      const srv = await createTestServer({ records: [] });
+      try {
+        const { status, body } = await fetchJson(`${srv.baseUrl}/api/watch-list`, {
+          headers: { Cookie: 'sid=%zz' }
+        });
+        assert.equal(status, 400);
+        assert.equal(body.error.code, 'BAD_REQUEST');
+      } finally {
+        await srv.close();
+      }
+    });
+
     it('empty history when product has no offers', async () => {
       const srv = await createTestServer({
         records: [productRec('paknsave:milk')],

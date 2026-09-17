@@ -59,3 +59,11 @@ finished_at: 2026-09-17T22:48:00Z (local 2026-09-18 10:48 NZST; 37 min wall, und
 - Blocker (one): no working review seat — provider-failure ×2 (Insufficient Balance / transport). Everything else proceeded.
 - Incomplete: hostile reviews of ddff13b + 51c71f9 (next wave, exact action in next_action); #94 third site; #92 owner decision; #122 owner evaluation; config-review's broader session-mining.
 - Hygiene: walked into the documented bare-dir `node --test` ban once (3rd strike) — pain-journaled and ticketed as #122. AGENTS.md lesson bullet added for the per-stamp-offset rule. No docs/agent/* changes needed (TZ env vars were never documented there; script headers carry them).
+
+## Addendum — interactive follow-up (owner present, ~11:00–11:15 NZST): #92 implemented
+
+- Owner ruled out other Shopify traffic on this IP and authorized implementing a fix + instrumentation, with rotate-out if it underperforms. Comments: issues/92#issuecomment-5722316787.
+- **8b0771b** (scripts/retailers-nightly.js, test/retailers-nightly.test.js): 429 failures get up to `--catchup-429-max` (default 2) extra waves with doubling cooldowns (300s→600s→1200s); non-429 failures keep the single flat retry; `--catchup-429-max 0` restores prior behavior. Instrumentation: `at` (true wall clock) + `attempt` on every health line; new `phase:"429-window"` summary line (slugsHit, firstAt/lastAt, healedByAttempt, still429). Fixed a latent parseArgs camel-case digit bug the new flag exposed (`-429-` fell through to a dead `catchup-429Max` key).
+- Focused checks: npm run check rc=0; test/retailers-nightly.test.js 17/17; full suite 1144/1146 — 1 foreign (#60/#61 WIP) + 1 NEW flake confirmed pre-existing and isolated: test/server/query-observations.test.js:97 (fixture ms-straddle; passes 3/3 alone) → ticketed **#123**.
+- Review: third dispatch attempt for today also failed (`Insufficient Balance`). Deferred reviews now: ddff13b, 51c71f9, 8b0771b — next wave reconciles all three, then closes #101/#113 (+ #92 implementation stays live-gated on tomorrow's real night, not on review alone).
+- Next wave adds: read the 2026-09-19-0500 `429-window` line; apply the rotate criteria posted on #92.

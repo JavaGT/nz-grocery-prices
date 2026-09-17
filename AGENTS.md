@@ -93,6 +93,12 @@ behavior lessons go in `~/.config/opencode/rules/lessons.md`.)
   insert path that can no-op or early-return while the caller still
   increments a counter will eventually hide data loss; make callees return a
   reason and let one place decide success.
+- 2026-09-18 — NZ-local stamps (run ids, gate dates) must derive the UTC
+  offset from the INSTANT being stamped, not at module load: both
+  `scripts/retailers-nightly.js` and `scripts/breadth-pilot-gate.js`
+  hardcoded +12 and would silently mis-stamp across the 2026-09-27 NZDT
+  jump. Shared helper: `scripts/lib/nz-time-offset.js` (accepts Date, epoch
+  ms, or ISO string; env overrides preserved).
 - 2026-09-14 — Campaign-client pacing is load-bearing and easy to silently
   disable: campaign clients materialize the default fetch
   (`options.fetch ?? globalThis.fetch`), and `shouldPace` must treat that as

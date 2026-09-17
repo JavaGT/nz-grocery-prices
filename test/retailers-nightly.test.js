@@ -24,11 +24,124 @@ test("defaults: 250-slug nightly batches with a proportional catch-up budget", (
   // Explicit flags still win over the defaults.
   assert.equal(parseArgs(["--batch", "60"]).batch, 60);
   assert.equal(parseArgs(["--catchup-max", "20"]).catchupMax, 20);
+  assert.equal(opts.catchup429Max, 2, "#92: 429 retries escalate across two extra waves by default");
+  assert.equal(parseArgs(["--catchup-429-max", "1"]).catchup429Max, 1);
+  assert.equal(parseArgs(["--catchup-429-max", "z"]).catchup429Max, 2, "non-numeric falls back to the default");
   assert.equal(parseArgs(["--shopify-concurrency", "3"]).shopifyConcurrency, 3);
   // A non-numeric value falls back to the default instead of becoming NaN
   // and silently shrinking a worker pool to zero (#84 review).
   assert.equal(parseArgs(["--shopify-concurrency", "x"]).shopifyConcurrency, 2);
   assert.equal(parseArgs(["--concurrency", "y"]).concurrency, 4);
+});
+
+const FAIL_429 = "Error: shopify /products.json page 1 failed: 429\n    at assertOk (file:///x/retailers/_lib/http.js:64:9)";
+const OK_OUT = { exitCode: 0, stdout: "wrote 5 observations (0 rejected)" };
+
+async function run429Fixture(work, { always, scripted = {}, catchup429Max = 2, catchupDelayS = 10 }) {
+  const attempts = new Map();
+  const sleeps = [];
+  const summary = await runRetailersNightly({
+    retailersDir: work.retailersDir,
+    archiveDir: join(work.dir, "non-grocery"),
+    combinedArchive: join(work.dir, "non-grocery.jsonl"),
+    stateFile: join(work.dir, "state", "cursor"),
+    healthLog: join(work.dir, "logs", "health.jsonl"),
+    runLog: join(work.dir, "logs", "run.log"),
+    slugsOverride: work.slugs,
+    concurrency: 1,
+    shopifyConcurrency: 1,
+    catchup: 1,
+    catchupDelayS,
+    catchup429Max,
+    isShopifySlug: () => false,
+    collectSlug: async (slug) => {
+      const n = (attempts.get(slug) ?? 0) + 1;
+      attempts.set(slug, n);
+      if (scripted[slug]?.[n]) return scripted[slug][n];
+      return always(slug, n);
+    },
+    importSlug: async () => 1,
+    sleep: async (ms) => { sleeps.push(ms); },
+  });
+  const lines = (await readFile(join(work.dir, "logs", "health.jsonl"), "utf8"))
+    .trim().split("\n").map((l) => JSON.parse(l));
+  return { summary, sleeps, lines, attempts };
+}
+
+test("#92: 429 failures escalate across doubling waves; other failures keep one flat retry", async () => {
+  const retailersDir = await makeRosterDir(["w1", "w2", "n1"]);
+  const dir = await mkdtemp(join(tmpdir(), "retailers-nightly-429waves-"));
+  try {
+    const { summary, sleeps, lines } = await run429Fixture(
+      { retailersDir, dir, slugs: ["w1", "w2", "n1"] },
+      {
+        // w1 429s forever; w2 heals on wave 2 (attempt 3); n1 fails non-429.
+        always: (slug) => (slug === "n1" ? { exitCode: 1, stdout: "Error: something else broke" } : { exitCode: 1, stdout: FAIL_429 }),
+        scripted: { w2: { 3: OK_OUT } },
+      },
+    );
+    assert.equal(summary.retried, 6, "wave1: 3 slugs, wave2: w1+w2, wave3: w1");
+    assert.equal(summary.healed, 1);
+    assert.deepEqual(sleeps, [10_000, 20_000, 40_000], "catch-up cooldowns double per wave");
+    const collect = lines.filter((l) => l.phase === "collect");
+    for (const line of collect) {
+      assert.match(line.at, /^\d{4}-\d{2}-\d{2}T/, "every collect line carries a wall-clock `at`");
+      assert.equal(typeof line.attempt, "number");
+    }
+    assert.deepEqual(collect.filter((l) => l.slug === "w1").map((l) => l.attempt), [1, 2, 3, 4], "initial + 3 waves");
+    assert.deepEqual(collect.filter((l) => l.slug === "w2").map((l) => l.attempt), [1, 2, 3]);
+    assert.deepEqual(collect.filter((l) => l.slug === "n1").map((l) => l.attempt), [1, 2], "non-429 never escalates");
+    const win = lines.find((l) => l.phase === "429-window");
+    assert.ok(win, "a night with 429s writes the window line");
+    assert.equal(win.slugsHit, 2);
+    assert.deepEqual(win.healedByAttempt, { 3: 1 }, "w2 healed on the second wave");
+    assert.equal(win.still429, 1);
+    assert.match(win.firstAt, /^\d{4}-\d{2}-\d{2}T/);
+    assert.match(win.lastAt, /^\d{4}-\d{2}-\d{2}T/);
+  } finally {
+    await rm(retailersDir, { recursive: true, force: true });
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("#92: --catchup-429-max 0 restores the single flat retry, window line still written", async () => {
+  const retailersDir = await makeRosterDir(["w1"]);
+  const dir = await mkdtemp(join(tmpdir(), "retailers-nightly-429flat-"));
+  try {
+    const { summary, sleeps, lines } = await run429Fixture(
+      { retailersDir, dir, slugs: ["w1"] },
+      { always: () => ({ exitCode: 1, stdout: FAIL_429 }), catchup429Max: 0 },
+    );
+    assert.equal(summary.retried, 1);
+    assert.equal(summary.healed, 0);
+    assert.deepEqual(sleeps, [10_000], "exactly one wave at the flat cooldown");
+    const collect = lines.filter((l) => l.phase === "collect");
+    assert.deepEqual(collect.map((l) => l.attempt), [1, 2]);
+    const win = lines.find((l) => l.phase === "429-window");
+    assert.ok(win);
+    assert.equal(win.slugsHit, 1);
+    assert.deepEqual(win.healedByAttempt, {});
+    assert.equal(win.still429, 1);
+  } finally {
+    await rm(retailersDir, { recursive: true, force: true });
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("#92: no 429-window line on a 429-free night", async () => {
+  const retailersDir = await makeRosterDir(["a1", "a2"]);
+  const dir = await mkdtemp(join(tmpdir(), "retailers-nightly-no429-"));
+  try {
+    const { summary, lines } = await run429Fixture(
+      { retailersDir, dir, slugs: ["a1", "a2"] },
+      { always: () => ({ exitCode: 1, stdout: "Error: something else broke" }) },
+    );
+    assert.equal(summary.retried, 2);
+    assert.equal(lines.some((l) => l.phase === "429-window"), false);
+  } finally {
+    await rm(retailersDir, { recursive: true, force: true });
+    await rm(dir, { recursive: true, force: true });
+  }
 });
 
 async function makeRosterDir(slugs) {
@@ -395,7 +508,7 @@ test("nightly rotation: batch window, health lines, cursor advance, streak acros
 
     const runLogText = await readFile(paths.runLog, "utf8");
     assert.match(runLogText, /=== retailers-nightly start .* runId=\d{4}-\d{2}-\d{2}-\d{4}/);
-    assert.match(runLogText, /=== retailers-nightly catch-up: retrying: g after 0s cooldown/);
+    assert.match(runLogText, /=== retailers-nightly catch-up wave 1\/3: retrying: g after 0s cooldown/);
     assert.match(runLogText, /=== retailers-nightly done overall=0 streak=1\/3 ok=8\/8/);
     assert.match(runLogText, /--- g failed/);
   } finally {

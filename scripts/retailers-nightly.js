@@ -27,10 +27,18 @@
  * attempted snapshot import succeeded (importFailed === 0) — a collected
  * night whose snapshots never land in the combined archive is not a
  * healthy night. Failed or
- * timed-out slugs get ONE catch-up retry after a cool-down
+ * timed-out slugs get ONE flat catch-up retry after a cool-down
  * (--catchup-delay-s, default 300; --catchup 0 disables; --catchup-max
- * caps the retry list) — breadth BREADTH-17 semantics: the last collect
- * line per slug per run is the verdict, so a healed retry counts.
+ * caps the retry list). 429 failures (#92: a per-client-IP window on the
+ * shared edge) additionally get up to --catchup-429-max EXTRA waves after
+ * a cooldown that doubles each wave (300s -> 600s -> 1200s), probing how
+ * long the window stays open; every other failure keeps the single flat
+ * retry (deterministic failures are not worth re-testing). Health lines
+ * carry `at` (true wall clock — the rotation `stamp` is one value for the
+ * whole run) and `attempt`; a phase:"429-window" line summarizes the
+ * night's window whenever any 429 occurred. breadth BREADTH-17 semantics:
+ * the last collect line per slug per run is the verdict, so a healed
+ * retry counts.
  *
  * Retailer hosts are paced at the shared HTTP layer (retailers/_lib/http.js
  * per-origin gap) — some platforms (Shopify's shared edge) throttle per
@@ -43,7 +51,7 @@
  * Usage:
  *   node scripts/retailers-nightly.js [--batch N] [--concurrency K]
  *     [--shopify-concurrency K] [--timeout-s S] [--max-observations M]
- *     [--min-ok-fraction F] [--slugs a,b,c] [--dry-run]
+ *     [--min-ok-fraction F] [--slugs a,b,c] [--catchup-429-max N] [--dry-run]
  * npm script: `retailers:nightly`.
  */
 
@@ -88,6 +96,8 @@ export function parseArgs(argv) {
     catchup: 1,
     catchupDelayS: 300,
     catchupMax: 60,
+    // #92: extra 429-only catch-up waves (0 restores the single flat retry).
+    catchup429Max: 2,
     slugs: null,
     dryRun: false,
     retailersDir: join(REPO_ROOT, "retailers"),
@@ -108,6 +118,7 @@ export function parseArgs(argv) {
     "catchup",
     "catchup-delay-s",
     "catchup-max",
+    "catchup-429-max",
     "slugs",
     "retailers-dir",
     "archive-dir",
@@ -116,7 +127,9 @@ export function parseArgs(argv) {
     "health-log",
     "run-log",
   ]);
-  const camel = (flag) => flag.replace(/-([a-z])/g, (_, c) => c.toUpperCase());
+  // Digits join the camel case too: --catchup-429-max must land on
+  // catchup429Max, not a dead `catchup-429Max` key (#92).
+  const camel = (flag) => flag.replace(/-([a-z0-9])/g, (_, c) => c.toUpperCase());
   for (let i = 0; i < argv.length; i += 1) {
     const token = argv[i];
     if (!token.startsWith("--")) continue;
@@ -139,6 +152,7 @@ export function parseArgs(argv) {
   out.catchup = Number(out.catchup);
   out.catchupDelayS = Number(out.catchupDelayS);
   out.catchupMax = Number(out.catchupMax);
+  out.catchup429Max = Number(out.catchup429Max);
   // A non-numeric flag value (e.g. --shopify-concurrency x → NaN) must
   // never silently shrink a worker pool to zero workers or a batch to zero
   // slugs (#84 review): fall back to the default instead.
@@ -152,6 +166,7 @@ export function parseArgs(argv) {
     "catchup",
     "catchupDelayS",
     "catchupMax",
+    "catchup429Max",
   ]) {
     if (!Number.isFinite(out[key])) out[key] = defaults[key];
   }
@@ -312,7 +327,13 @@ export async function runRetailersNightly(overrides = {}) {
   runLog(`=== retailers-nightly start ${stamp} runId=${runId} mode=${rotation ? `rotation window=${from}+${window.length}` : `slugs=${window.length}`} shopify=${shopifyQueue.length}@${opts.shopifyConcurrency} other=${otherQueue.length} ===`);
 
   const results = new Map();
-  const collectOne = async (slug) => {
+  // #92: a 429 verdict is the one failure class worth re-testing on a
+  // longer cooldown — a per-client-IP window on the shared edge opens for
+  // minutes and outlasts any single-request gap. Matched on the error
+  // tail, which carries `... failed: 429 at assertOk ...`.
+  const is429 = (result) => /\b429\b/.test(`${result.error ?? ""} ${result.detail ?? ""}`);
+  const window429 = { slugs: new Set(), firstAt: null, lastAt: null };
+  const collectOne = async (slug, attempt = 1) => {
     const outFile = join(opts.archiveDir, `${slug}.jsonl`);
     const collectArgs = [
       "--out", outFile,
@@ -324,8 +345,6 @@ export async function runRetailersNightly(overrides = {}) {
     const raw = await opts.collectSlug(slug, { outFile, args: collectArgs });
     const seconds = (Date.now() - startedSlug) / 1000;
     const verdict = classifyCollect(raw);
-    const result = { ...verdict, seconds, exitCode: raw.exitCode, error: raw.error ?? null };
-    results.set(slug, result);
     // Health detail keeps the ERROR TAIL, not the head: the thrown message
     // (with the HTTP status code) sits at the end of a flattened crash dump,
     // after the code frame and caret line.
@@ -333,13 +352,26 @@ export async function runRetailersNightly(overrides = {}) {
     const errorMatches = [...flat.matchAll(/\w*Error: /g)];
     const lastError = errorMatches.at(-1);
     const detail =
-      result.outcome === "ok"
+      verdict.outcome === "ok"
         ? null
         : lastError
           ? flat.slice(lastError.index, lastError.index + 200)
           : flat.slice(-200);
-    health({ phase: "collect", stamp, runId, slug, ...result, detail });
+    const result = {
+      ...verdict, seconds, exitCode: raw.exitCode, error: raw.error ?? null, detail,
+      // `at` is the true wall clock of THIS attempt; the rotation `stamp` is
+      // one value shared by every line of the run, useless for window math.
+      at: new Date(Date.now()).toISOString(),
+      attempt,
+    };
+    results.set(slug, result);
+    health({ phase: "collect", stamp, runId, slug, ...result });
     if (result.outcome !== "ok") {
+      if (is429(result)) {
+        window429.slugs.add(slug);
+        if (!window429.firstAt) window429.firstAt = result.at;
+        window429.lastAt = result.at;
+      }
       runLog(`--- ${slug} ${result.outcome} exit=${result.exitCode} ${result.error ?? detail ?? ""}`.trimEnd());
     }
     return result;
@@ -365,8 +397,9 @@ export async function runRetailersNightly(overrides = {}) {
   ]);
 
   // Catch-up retry (breadth BREADTH-17 convention): a slug that lost its
-  // collection to a transient 429/5xx stretch gets exactly one retry after
-  // a cool-down, serially. Health lines are appended per attempt and the
+  // collection to a transient 429/5xx stretch gets a flat retry after a
+  // cool-down, serially; 429s additionally escalate across doubling-cooldown
+  // waves (see the header). Health lines are appended per attempt and the
   // LAST line per slug per run is the verdict, so a healed retry counts.
   let retried = 0;
   let healed = 0;
@@ -376,15 +409,54 @@ export async function runRetailersNightly(overrides = {}) {
   });
   if (opts.catchup && unhealthy.length > 0) {
     const retryList = unhealthy.slice(0, opts.catchupMax);
-    runLog(`=== retailers-nightly catch-up: retrying:${retryList.map((s) => ` ${s}`).join("")}${unhealthy.length > retryList.length ? ` (+${unhealthy.length - retryList.length} over catchupMax=${opts.catchupMax})` : ""} after ${opts.catchupDelayS}s cooldown ===`);
-    await sleep(opts.catchupDelayS * 1000);
-    for (const slug of retryList) {
-      retried += 1;
-      const result = await collectOne(slug);
-      if (result.outcome === "ok" || result.outcome === "empty") {
-        healed += 1;
-        runLog(`--- ${slug} healed ${result.outcome}`);
+    // #92 experiment (2026-09-18): the flat +300s retry healed 49% of a
+    // 123-slug Shopify 429 window. The escalation measures the heal rate at
+    // longer waits so the next decision (keep, tune, or rotate to lane
+    // pausing / next-night requeue) is made on window-duration data.
+    const waves = 1 + Math.max(0, opts.catchup429Max);
+    let pending = retryList;
+    for (let wave = 1; wave <= waves && pending.length > 0; wave += 1) {
+      const delayS = opts.catchupDelayS * 2 ** (wave - 1);
+      runLog(`=== retailers-nightly catch-up wave ${wave}/${waves}: retrying:${pending.map((s) => ` ${s}`).join("")} after ${delayS}s cooldown ===`);
+      await sleep(delayS * 1000);
+      const stillDown = [];
+      for (const slug of pending) {
+        retried += 1;
+        const result = await collectOne(slug, wave + 1);
+        if (result.outcome === "ok" || result.outcome === "empty") {
+          healed += 1;
+          runLog(`--- ${slug} healed ${result.outcome}`);
+        } else {
+          stillDown.push(slug);
+        }
       }
+      // Only 429s ride the escalation; every other failure is decided.
+      pending = stillDown.filter((slug) => is429(results.get(slug)));
+    }
+    if (window429.slugs.size > 0) {
+      const healedByAttempt = {};
+      for (const slug of window429.slugs) {
+        const result = results.get(slug);
+        if (result && (result.outcome === "ok" || result.outcome === "empty")) {
+          healedByAttempt[result.attempt] = (healedByAttempt[result.attempt] ?? 0) + 1;
+        }
+      }
+      const still429 = [...window429.slugs].filter((slug) => {
+        const result = results.get(slug);
+        return result && result.outcome !== "ok" && result.outcome !== "empty" && is429(result);
+      }).length;
+      health({
+        phase: "429-window",
+        stamp,
+        at: new Date(Date.now()).toISOString(),
+        runId,
+        slugsHit: window429.slugs.size,
+        firstAt: window429.firstAt,
+        lastAt: window429.lastAt,
+        healedByAttempt,
+        still429,
+        catchup429Max: opts.catchup429Max,
+      });
     }
   }
 
@@ -402,10 +474,10 @@ export async function runRetailersNightly(overrides = {}) {
     try {
       const slugAppended = await opts.importSlug(slug, outFile, opts.combinedArchive);
       appended += slugAppended;
-      health({ phase: "import", stamp, runId, slug, appended: slugAppended, error: null });
+      health({ phase: "import", stamp, at: new Date(Date.now()).toISOString(), runId, slug, appended: slugAppended, error: null });
     } catch (error) {
       importFailed += 1;
-      health({ phase: "import", stamp, runId, slug, appended: 0, error: String(error.message ?? error) });
+      health({ phase: "import", stamp, at: new Date(Date.now()).toISOString(), runId, slug, appended: 0, error: String(error.message ?? error) });
       runLog(`--- ${slug} import-failed ${String(error.message ?? error)}`);
     }
   }
@@ -434,6 +506,7 @@ export async function runRetailersNightly(overrides = {}) {
   const summary = {
     phase: "summary",
     stamp,
+    at: new Date(Date.now()).toISOString(),
     runId,
     rotation,
     rosterSize: roster.length,

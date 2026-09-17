@@ -15,18 +15,25 @@
 // Usage:
 //   node scripts/breadth-pilot-gate.js [--health-log <path>] [--target N]
 //   env: BREADTH_HEALTH_LOG (default data/logs/nz-grocery-breadth.health.jsonl)
-//        BREADTH_TZ_OFFSET_H (NZST offset from UTC; default 12)
+//        BREADTH_TZ_OFFSET_H (NZ offset from UTC; default derived: 12 NZST / 13 NZDT)
 //
 // Exit code 0 when streak >= target (default 3); 1 otherwise. This lets it
 // double as an alerting probe.
 
 import { readFileSync, existsSync } from "node:fs";
+import { nzOffsetHours } from "./lib/nz-time-offset.js";
 
 // Health log moved out of volatile /tmp after the 2026-09-07 incident check
 // (history vanished with /tmp cleanup); BREADTH_HEALTH_LOG overrides.
 const DEFAULT_LOG = "data/logs/nz-grocery-breadth.health.jsonl";
 const DEFAULT_TARGET = 3;
-const TZ_OFFSET_H = Number(process.env.BREADTH_TZ_OFFSET_H ?? 12);
+// The NZ offset belongs to the stamped instant, not to process start, so
+// NZDT transitions are handled mid-run (#113). BREADTH_TZ_OFFSET_H overrides.
+function nzOffsetFor(at) {
+  return process.env.BREADTH_TZ_OFFSET_H != null
+    ? Number(process.env.BREADTH_TZ_OFFSET_H)
+    : nzOffsetHours(at);
+}
 export const EXPECTED_RETAILERS = [
   "paknsave",
   "newworld",
@@ -83,8 +90,8 @@ export function groupRuns(lines) {
   return runs;
 }
 
-/** NZST date (YYYY-MM-DD) for a UTC ISO stamp, given the TZ offset in hours. */
-export function nzDate(stamp, offsetHours = TZ_OFFSET_H) {
+/** NZ local date (YYYY-MM-DD) for a UTC ISO stamp; offset per-stamp by default. */
+export function nzDate(stamp, offsetHours = nzOffsetFor(stamp)) {
   const ms = Date.parse(stamp);
   if (Number.isNaN(ms)) return null;
   return new Date(ms + offsetHours * 3600 * 1000).toISOString().slice(0, 10);
@@ -92,17 +99,17 @@ export function nzDate(stamp, offsetHours = TZ_OFFSET_H) {
 
 /**
  * Per-night health: date → { healthy, anyRun }. A night is healthy when at
- * least one fully-healthy run happened on that NZST date.
+ * least one fully-healthy run happened on that NZ local date.
  */
 export function nightHealth(
   runs,
-  offsetHours = TZ_OFFSET_H,
+  offsetHours,
   expectedRetailers = EXPECTED_RETAILERS,
 ) {
   const nights = new Map();
   for (const entries of runs.values()) {
     const stamp = entries[0].stamp;
-    const date = nzDate(stamp, offsetHours);
+    const date = nzDate(stamp, offsetHours ?? nzOffsetFor(stamp));
     if (!date) continue;
     if (!nights.has(date)) nights.set(date, { healthy: false, anyRun: false });
     const night = nights.get(date);

@@ -62,6 +62,7 @@ import { fileURLToPath } from "node:url";
 import { parseObservation } from "../src/domain/observation.js";
 import { JsonlObservationRepository } from "../src/repository.js";
 import { assertNotLiveArchive } from "./lib/breadth-helpers.js";
+import { nzOffsetHours } from "./lib/nz-time-offset.js";
 // Derived from the shared transport gap so child starts and in-process
 // pacing stay on one definition of "too fast" (duplication is the enemy).
 import { DEFAULT_REQUEST_GAP_MS } from "../retailers/_lib/http.js";
@@ -72,8 +73,7 @@ const DEFAULT_RUN_LOG = join(REPO_ROOT, "data/logs/nz-grocery-retailers.log");
 const DEFAULT_ARCHIVE_DIR = join(REPO_ROOT, "data/non-grocery");
 const DEFAULT_COMBINED_ARCHIVE = join(REPO_ROOT, "data/non-grocery.jsonl");
 const DEFAULT_STATE_FILE = join(REPO_ROOT, "data/state/retailers-nightly.cursor");
-// NZST offset from UTC, matching breadth-pilot-gate.js run-date semantics.
-const NZ_TZ_OFFSET_H = 12;
+
 
 export function parseArgs(argv) {
   const defaults = {
@@ -231,7 +231,11 @@ export function classifyCollect({ exitCode, stdout, timedOut }) {
 }
 
 /** NZ calendar date + HHMM for the run id, e.g. "2026-09-13-1130". */
-export function runIdFor(now, offsetHours = NZ_TZ_OFFSET_H) {
+// Run id is stamped in NZ local time. The offset belongs to the instant
+// being stamped, not to process start, so NZDT transitions are handled
+// mid-run; NZ_TZ_OFFSET_H replays a fixed offset. Shared with
+// breadth-pilot-gate.js via nzOffsetHours so the semantics cannot drift (#113).
+export function runIdFor(now, offsetHours = Number(process.env.NZ_TZ_OFFSET_H ?? nzOffsetHours(now))) {
   const shifted = new Date(now.getTime() + offsetHours * 3600 * 1000);
   const date = shifted.toISOString().slice(0, 10);
   const hhmm = shifted.toISOString().slice(11, 16).replace(":", "");

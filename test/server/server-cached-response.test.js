@@ -273,4 +273,39 @@ describe('dynamic brotli (plain path)', () => {
       await srv.stop();
     }
   });
+
+  it('evicts the oldest cached body past the cap instead of wiping the cache (#101)', async () => {
+    const server = new Server({});
+    const calls = new Map();
+    // Each route counts handler invocations in its body: a cache hit serves
+    // the stored `made` value; a miss re-invokes the handler and bumps it.
+    for (let k = 1; k <= 34; k++) {
+      server.get(`/api/evict/${k}`, () => {
+        calls.set(k, (calls.get(k) || 0) + 1);
+        return new CachedResponse({
+          token: `evict-${k}`, body: { k, made: calls.get(k) }, maxAgeMs: 60_000,
+        });
+      });
+    }
+    const srv = await start(server);
+    try {
+      // Responses carry transport-owned _requestId/_freshness envelope
+      // fields; the handler-owned payload is what distinguishes hit vs miss.
+      const get = k => rawRequest(srv.port, `/api/evict/${k}`)
+        .then(r => JSON.parse(r.body.toString()))
+        .then(b => ({ k: b.k, made: b.made }));
+      // Fill the cache to its cap of 32 distinct tokens.
+      for (let k = 1; k <= 32; k++) {
+        assert.deepEqual(await get(k), { k, made: 1 });
+      }
+      // Overflow: inserting a 33rd token evicts only the oldest (token 1).
+      assert.deepEqual(await get(33), { k: 33, made: 1 });
+      // A recent non-oldest entry survived and is still a cache hit.
+      assert.deepEqual(await get(2), { k: 2, made: 1 });
+      // The oldest entry was evicted: its handler re-invoked on the miss.
+      assert.deepEqual(await get(1), { k: 1, made: 2 });
+    } finally {
+      await srv.stop();
+    }
+  });
 });

@@ -15,10 +15,11 @@ const MIN_COMPRESS_BYTES = 1024;
 // default, costs ~20ms on the same body — far too slow per request.
 const BROTLI_DYNAMIC = { params: { [zlibConstants.BROTLI_PARAM_QUALITY]: 5 } };
 
-// Bound on the Server-side encoded-response cache (see CachedResponse): when
-// full, the whole map drops (same policy as the deals universe cache). Entries
-// hold serialized strings + one compressed tail each, so 32 keeps worst-case
-// memory at a few MB.
+// Bound on the Server-side encoded-response cache (see CachedResponse): past
+// the cap, the oldest entry evicts — the same evict-oldest bound the deals
+// universe cache uses (#57). Clear-all here collapsed the cache to a single
+// slot under token rotation (#101). Entries hold serialized strings + one
+// compressed tail each, so 32 keeps worst-case memory at a few MB.
 const MAX_CACHED_BODIES = 32;
 
 // `{"_requestId":"<36-char uuid>"` — the per-request head of every cached
@@ -472,8 +473,21 @@ export class Server {
         tail,
         gzipTail: undefined,
       };
-      if (this.#bodyCache.size >= MAX_CACHED_BODIES) this.#bodyCache.clear();
+      // Past the cap the OLDEST entry evicts, never clear-all (#101): a
+      // token rotation must not wipe every fresh body. Expiry stays
+      // per-token on read, so no write-time prune is needed.
       this.#bodyCache.set(cached.token, entry);
+      while (this.#bodyCache.size > MAX_CACHED_BODIES) {
+        let oldestToken = null;
+        let oldestAt = Infinity;
+        for (const [token, hit] of this.#bodyCache) {
+          if (hit.createdAt < oldestAt) {
+            oldestAt = hit.createdAt;
+            oldestToken = token;
+          }
+        }
+        this.#bodyCache.delete(oldestToken);
+      }
     }
 
     const prefix = REQUEST_ID_PREFIX_TEMPLATE.slice(0, -37) + requestId + '"';

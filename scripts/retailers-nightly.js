@@ -409,8 +409,10 @@ export async function runRetailersNightly(overrides = {}) {
   });
   if (opts.catchup && unhealthy.length > 0) {
     const retryList = unhealthy.slice(0, opts.catchupMax);
-    // #92 experiment (2026-09-18): the flat +300s retry healed 49% of a
-    // 123-slug Shopify 429 window. The escalation measures the heal rate at
+    // #92 experiment (2026-09-18): the flat +300s retry attempted 60 of a
+    // 123-slug Shopify 429 window (the --catchup-max cap) and healed all 60;
+    // the other 63 were never retried, so the naive "healed 49%" was retry
+    // COVERAGE, not efficacy. The escalation measures the heal rate at
     // longer waits so the next decision (keep, tune, or rotate to lane
     // pausing / next-night requeue) is made on window-duration data.
     const waves = 1 + Math.max(0, opts.catchup429Max);
@@ -433,7 +435,10 @@ export async function runRetailersNightly(overrides = {}) {
       // Only 429s ride the escalation; every other failure is decided.
       pending = stillDown.filter((slug) => is429(results.get(slug)));
     }
-    if (window429.slugs.size > 0) {
+  }
+  // Emitted whenever any 429 occurred — including --catchup 0, where the
+  // window is diagnosed but never retried.
+  if (window429.slugs.size > 0) {
       const healedByAttempt = {};
       for (const slug of window429.slugs) {
         const result = results.get(slug);
@@ -458,7 +463,6 @@ export async function runRetailersNightly(overrides = {}) {
         catchup429Max: opts.catchup429Max,
       });
     }
-  }
 
   // Import each finished snapshot into the combined v2 archive. Timeout and
   // crash runs are skipped: their --force write never completed, so the file

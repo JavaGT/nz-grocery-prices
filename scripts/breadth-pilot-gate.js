@@ -91,10 +91,13 @@ export function groupRuns(lines) {
 }
 
 /** NZ local date (YYYY-MM-DD) for a UTC ISO stamp; offset per-stamp by default. */
-export function nzDate(stamp, offsetHours = nzOffsetFor(stamp)) {
+export function nzDate(stamp, offsetHours) {
   const ms = Date.parse(stamp);
   if (Number.isNaN(ms)) return null;
-  return new Date(ms + offsetHours * 3600 * 1000).toISOString().slice(0, 10);
+  // Derive the offset only after the stamp validates: nzOffsetFor feeds it
+  // into Intl.formatToParts, which throws RangeError on an invalid Date.
+  const off = offsetHours ?? nzOffsetFor(stamp);
+  return new Date(ms + off * 3600 * 1000).toISOString().slice(0, 10);
 }
 
 /**
@@ -109,7 +112,7 @@ export function nightHealth(
   const nights = new Map();
   for (const entries of runs.values()) {
     const stamp = entries[0].stamp;
-    const date = nzDate(stamp, offsetHours ?? nzOffsetFor(stamp));
+    const date = nzDate(stamp, offsetHours);
     if (!date) continue;
     if (!nights.has(date)) nights.set(date, { healthy: false, anyRun: false });
     const night = nights.get(date);

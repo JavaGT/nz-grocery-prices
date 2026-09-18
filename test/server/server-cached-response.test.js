@@ -220,7 +220,7 @@ describe('CachedResponse transport cache', () => {
       assert.equal(JSON.parse(reserved.body.toString())._freshness.exists, false, 'handler-owned _freshness respected via plain path');
 
       const arr = await rawRequest(srv.port, '/api/array');
-      assert.equal(reserved.headers['content-encoding'], undefined);
+      assert.equal(arr.headers['content-encoding'], undefined);
       assert.deepEqual(JSON.parse(arr.body.toString()), [{ ok: true }], 'array bodies serialize bare, as the plain path always has');
 
       const noTtl = await rawRequest(srv.port, '/api/no-ttl', { headers: { 'accept-encoding': 'gzip' } });

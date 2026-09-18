@@ -6,6 +6,7 @@
  */
 
 import { EstarCategoryClient } from "../_lib/estar-category.js";
+import { ESTAR_USER_AGENT } from "../_lib/estar-ua.js";
 
 export const RETAILER = {
   slug: "liquorland",
@@ -24,6 +25,7 @@ export function createClient(options = {}) {
     scopeName: "Liquorland Online",
     categories: options.categories ?? CATEGORIES,
     pageParam: "p",
+    userAgent: ESTAR_USER_AGENT,
     ...options,
   });
 }

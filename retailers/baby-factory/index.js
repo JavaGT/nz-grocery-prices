@@ -6,6 +6,7 @@
  */
 
 import { EstarCategoryClient } from "../_lib/estar-category.js";
+import { ESTAR_USER_AGENT } from "../_lib/estar-ua.js";
 
 export const RETAILER = {
   slug: "baby-factory",
@@ -32,6 +33,7 @@ export function createClient(options = {}) {
     categories: options.categories ?? CATEGORIES,
     // Server-side ?p=N paging verified live (?p=2 disjoint from p=1).
     pageParam: options.pageParam ?? "p",
+    userAgent: ESTAR_USER_AGENT,
     ...options,
   });
 }

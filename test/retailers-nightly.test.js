@@ -37,7 +37,7 @@ test("defaults: 250-slug nightly batches with a proportional catch-up budget", (
 const FAIL_429 = "Error: shopify /products.json page 1 failed: 429\n    at assertOk (file:///x/retailers/_lib/http.js:64:9)";
 const OK_OUT = { exitCode: 0, stdout: "wrote 5 observations (0 rejected)" };
 
-async function run429Fixture(work, { always, scripted = {}, catchup429Max = 2, catchupDelayS = 10 }) {
+async function run429Fixture(work, { always, scripted = {}, catchup429Max = 2, catchupDelayS = 10, catchup = 1 }) {
   const attempts = new Map();
   const sleeps = [];
   const summary = await runRetailersNightly({
@@ -50,7 +50,7 @@ async function run429Fixture(work, { always, scripted = {}, catchup429Max = 2, c
     slugsOverride: work.slugs,
     concurrency: 1,
     shopifyConcurrency: 1,
-    catchup: 1,
+    catchup,
     catchupDelayS,
     catchup429Max,
     isShopifySlug: () => false,
@@ -119,6 +119,31 @@ test("#92: --catchup-429-max 0 restores the single flat retry, window line still
     assert.deepEqual(collect.map((l) => l.attempt), [1, 2]);
     const win = lines.find((l) => l.phase === "429-window");
     assert.ok(win);
+    assert.equal(win.slugsHit, 1);
+    assert.deepEqual(win.healedByAttempt, {});
+    assert.equal(win.still429, 1);
+  } finally {
+    await rm(retailersDir, { recursive: true, force: true });
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("#92: --catchup 0 diagnoses the 429 window but retries nothing; window line still written", async () => {
+  const retailersDir = await makeRosterDir(["w1"]);
+  const dir = await mkdtemp(join(tmpdir(), "retailers-nightly-429nocatchup-"));
+  try {
+    const { summary, sleeps, lines } = await run429Fixture(
+      { retailersDir, dir, slugs: ["w1"] },
+      { always: () => ({ exitCode: 1, stdout: FAIL_429 }), catchup: 0 },
+    );
+    assert.equal(summary.retried, 0, "catchup 0 disables even the flat retry wave");
+    assert.deepEqual(sleeps, [], "no catch-up cooldowns are slept");
+    assert.deepEqual(
+      lines.filter((l) => l.phase === "collect").map((l) => l.attempt),
+      [1],
+    );
+    const win = lines.find((l) => l.phase === "429-window");
+    assert.ok(win, "the window is diagnosed even when retries are disabled");
     assert.equal(win.slugsHit, 1);
     assert.deepEqual(win.healedByAttempt, {});
     assert.equal(win.still429, 1);

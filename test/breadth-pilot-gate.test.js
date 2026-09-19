@@ -4,6 +4,7 @@ import {
   parseLine,
   groupRuns,
   nightHealth,
+  nzDate,
   streakFromNights,
 } from "../scripts/breadth-pilot-gate.js";
 
@@ -108,6 +109,21 @@ describe("nightHealth + streakFromNights", () => {
     assert.equal(nights.get("2026-08-27").healthy, false);
     assert.equal(nights.get("2026-08-28").healthy, true);
     assert.equal(streakFromNights(nights).streak, 1);
+  });
+});
+
+// ---- stamp validation (11088ca review pin) ---------------------------------
+
+describe("nzDate", () => {
+  it("returns null for a malformed stamp instead of throwing", () => {
+    // The offset must be derived only after the stamp validates: feeding an
+    // invalid Date into Intl.formatToParts throws RangeError before the NaN
+    // guard could speak (51c71f9 FIX-FIRST finding).
+    assert.equal(nzDate("not-a-date"), null);
+  });
+
+  it("maps a valid stamp onto its NZ local date via the per-stamp offset", () => {
+    assert.equal(nzDate("2026-09-18T22:08:05Z"), "2026-09-19");
   });
 });
 

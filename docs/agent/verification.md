@@ -20,7 +20,10 @@ No ESLint or TypeScript compiler exists. `npm run check` is the type gate.
 Never pass a bare directory to `node --test` on this machine's Node build —
 the runner executes the directory itself as a failing test
 (MODULE_NOT_FOUND). Spell the glob or files exactly as the table shows
-(struck twice in the pain journal, 2026-09-15 and 2026-09-16).
+(struck three times in the pain journal, 2026-09-15, 09-16, 09-18). Since
+2026-09-20 a ZCode bash-guard rule (`~/.zcode/hooks/bash-guard.mjs`, #122)
+hard-blocks bare-dir spellings at tool-call time — a bare-dir strike now
+fails fast with the rejection message instead of a red-herring test run.
 
 | Touched layer | Run |
 |---|---|

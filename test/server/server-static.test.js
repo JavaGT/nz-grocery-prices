@@ -165,6 +165,19 @@ describe('static serving', () => {
     }
   });
 
+  it('answers 400 for a path with malformed percent-encoding (#94)', async () => {
+    const srv = createTestStaticServer();
+    try {
+      const port = await srv.server.start(0);
+      // Raw request so the invalid escape reaches the server verbatim.
+      const res = await rawRequest(port, '/%zz');
+      assert.equal(res.status, 400);
+      assert.ok(res.body.includes('Bad request'));
+    } finally {
+      await srv.close();
+    }
+  });
+
   it('returns 404 for missing asset (not SPA fallback)', async () => {
     const srv = createTestStaticServer();
     try {

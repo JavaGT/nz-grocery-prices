@@ -168,7 +168,17 @@ function createStaticFallback(publicDir, logger, { immutableAssets = false } = {
   return (req, res, pathname, requestId) => {
     try {
       const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
-      let filePathname = decodeURIComponent(url.pathname);
+      let filePathname;
+      try {
+        filePathname = decodeURIComponent(url.pathname);
+      } catch {
+        // The router hands the fallback the RAW pathname (no route matched),
+        // so this is the only decode: a path like /%zz is a client error and
+        // must not reach the outer catch's 500 (#94).
+        res.writeHead(400, { 'content-type': 'text/plain' });
+        res.end('Bad request');
+        return;
+      }
 
       if (filePathname === '/' || filePathname === '') {
         filePathname = '/index.html';

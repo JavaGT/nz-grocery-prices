@@ -18,7 +18,7 @@ suffices for collectors.
 | Shell syntax of archive runner | `sh -n scripts/archive-daily-local.sh` |
 | One test file | `node --test test/sqlite/rebuild.test.js` |
 | One test by name | `node --test --test-name-pattern="extracts a normal" test/adapters/foodstuffs.test.js` |
-| One test directory | `node --test test/sqlite/` |
+| One test directory (glob form — bare dirs are banned, see verification.md) | `node --test 'test/sqlite/*.test.js'` |
 | Publishable file set | `npm run pack:check` |
 
 ## Retailers campaign (500-retailer roster in `retailers/`)

@@ -55,6 +55,10 @@ The scheduled prompt carries only the job tag (e.g.
 - `run_id` — the time component of the job tag, else the scheduled local NZ
   time (`YYYY-MM-DD-HHMM`).
 - `attempt` — `1` unless this run is a recovery/retry of an earlier attempt.
+- Out-of-slot firing (the wall clock disagrees with the tag's HHMM, e.g. the
+  1010 tag firing at 02:01 NZDT on 2026-09-23): keep the NAMED slot in the
+  run_id and record the actual firing time in the body — wall-clock ids would
+  break the daily date-dir sequence the silent-skip check below relies on.
 
 Record the derivation in the body ("Run identity:" line) so drift between
 schedulers is visible. If a future scheduler starts injecting these fields,
@@ -74,5 +78,25 @@ prefer the injected values and note that in the receipt.
   `next_action` item is a receipt defect (found 2026-09-16, #98: #85 was
   deferred across three receipts without a reason while fresh findings
   were taken instead).
+- **Silent scheduler skips get ticketed, not just noted:** a wave's first
+  checkpoint lists the `artifacts/automation-receipts/` date dirs and
+  diff-checks them against the expected daily sequence; a missing prior
+  slot becomes a scheduler ticket (or an explicit owner flag in
+  `next_action` if no cause can be named) and is carried until explained
+  (found 2026-09-23: the 2026-09-21 and 2026-09-22 1010 slots have no
+  receipts and no commits — two silent days surfaced only as a prose
+  anomaly note).
+- **Every run that files a ticket writes a receipt naming it** — scheduled
+  waves and ad-hoc/account-2 verification runs alike (found 2026-09-23:
+  #129 was filed 2026-09-19T23:15Z by an ad-hoc run that left no receipt;
+  the #98 claim-or-defer loop could not see it, and it surfaced only three
+  days later).
+- **Review-seat dispatch health:** at most one probe dispatch per
+  provider-dead seat per wave — never a retry loop. After two consecutive
+  provider-failure waves a seat is on probation: stop spending dispatches
+  and `next_action` lines on it until the owner re-enables or routes around
+  it (found 2026-09-23: deepseek-direct dead six consecutive waves,
+  09-16→09-23; the owner routed the hostile seat to openrouter the same
+  day, which is the model — routing decisions are owner-side).
 - Friction encountered during the run goes in
   `~/.config/opencode/pain-journals/nz-grocery-prices.md` (one dated line).

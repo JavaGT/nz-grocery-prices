@@ -1,0 +1,1178 @@
+[0m
+> openrouter-deepseek-v4.1-flash · deepseek/deepseek-v4.1-flash
+[0m$ [0mcd /Users/server/Development/nz-grocery-prices && git status --porcelain && echo '=== LOG ===' && git log --oneline -5 dac33da
+M retailers/_lib/estar-category.js
+ M retailers/_lib/jsonld-pdp.js
+ M retailers/_lib/magento-graphql.js
+ M test/retailers/estar-category.test.js
+ M test/retailers/jsonld-superliquor.test.js
+ M test/retailers/magento-graphql.test.js
+?? artifacts/automation-receipts/2026-09-23/
+?? artifacts/reviews/2026-09-23-1010-hostile-review-dac33da-openrouter.dispatch.log
+?? artifacts/reviews/2026-09-23-1010-hostile-review-dac33da.dispatch.log
+?? artifacts/reviews/2026-09-23-1010-ordinary-review-6f4ee1c-dab387b.dispatch.log
+=== LOG ===
+dac33da fix(retailers): estar family sends empty UA — platform 406s browser-claiming UAs (#126)
+a1d06c8 docs(receipts): 1010 attempt-1 addendum — #92 implemented (8b0771b) with window instrumentation, review seats still dead, #123 flake filed
+8b0771b feat(collection): 429-aware escalating catch-up waves + window instrumentation (#92)
+caa6034 docs(receipts): 1010 attempt-1 receipt — unhealthy night escalated on #92, #101+113 landed (reviews provider-deferred), #122 filed
+51c71f9 fix(scripts): derive the NZ offset per stamp — NZDT-proof run ids and gate dates (#113)
+[0m$ [0mcd /Users/server/Development/nz-grocery-prices && git show --stat dac33da && echo '=== FULL DIFF ===' && git show dac33da
+commit dac33dac54fbed9f1efe9ce47f7bc8ab37389542
+Author: JavaGT <java@javagrant.com>
+Date:   Sat Sep 19 10:24:36 2026 +1200
+
+    fix(retailers): estar family sends empty UA — platform 406s browser-claiming UAs (#126)
+    
+    The eStar/Black Pepper edge (liquorland, postie, number-one-shoes attempted
+    2026-09-19-0500) returns 406 to every browser-claiming UA string since the
+    2026-09-18 nightly — Chrome 139/145/150, Firefox 143, Safari 18.4, with or
+    without full client-hint headers — while serving the real window.category
+    page to empty/non-browser UAs. Shared BROWSER_UA stays unchanged (244 slugs
+    healthy on it); the six-family override is per-client (caller can still set
+    userAgent). Live-verified through collect.js: postie 298, liquorland 110,
+    number-one-shoes 86 observations (historical healthy ranges).
+
+ retailers/_lib/estar-ua.js          | 13 +++++++++++++
+ retailers/baby-factory/index.js     |  2 ++
+ retailers/glassons/index.js         |  2 ++
+ retailers/liquorland/index.js       |  2 ++
+ retailers/number-one-shoes/index.js |  2 ++
+ retailers/postie/index.js           |  2 ++
+ retailers/whitcoulls/index.js       |  2 ++
+ 7 files changed, 25 insertions(+)
+=== FULL DIFF ===
+commit dac33dac54fbed9f1efe9ce47f7bc8ab37389542
+Author: JavaGT <java@javagrant.com>
+Date:   Sat Sep 19 10:24:36 2026 +1200
+
+    fix(retailers): estar family sends empty UA — platform 406s browser-claiming UAs (#126)
+    
+    The eStar/Black Pepper edge (liquorland, postie, number-one-shoes attempted
+    2026-09-19-0500) returns 406 to every browser-claiming UA string since the
+    2026-09-18 nightly — Chrome 139/145/150, Firefox 143, Safari 18.4, with or
+    without full client-hint headers — while serving the real window.category
+    page to empty/non-browser UAs. Shared BROWSER_UA stays unchanged (244 slugs
+    healthy on it); the six-family override is per-client (caller can still set
+    userAgent). Live-verified through collect.js: postie 298, liquorland 110,
+    number-one-shoes 86 observations (historical healthy ranges).
+
+diff --git a/retailers/_lib/estar-ua.js b/retailers/_lib/estar-ua.js
+new file mode 100644
+index 0000000..3b2bda2
+--- /dev/null
++++ b/retailers/_lib/estar-ua.js
+@@ -0,0 +1,13 @@
++/**
++ * User agent for the eStar/Black Pepper platform family (liquorland,
++ * baby-factory, whitcoulls, glassons, postie, number-one-shoes).
++ *
++ * The platform edge has returned 406 to every browser-claiming UA string
++ * (Chrome 139/145/150, Firefox 143, Safari 18.4 — with or without full
++ * client-hint headers) since the 2026-09-18 nightly; an empty UA is served
++ * the real page including the window.category payload (verified by probe
++ * 2026-09-19 on postie + liquorland). Keep this family off the shared
++ * BROWSER_UA (#126); the other ~244 slugs are healthy on it, so it stays
++ * untouched. Callers can still override via `userAgent`.
++ */
++export const ESTAR_USER_AGENT = "";
+diff --git a/retailers/baby-factory/index.js b/retailers/baby-factory/index.js
+index d7e1486..320e5e9 100644
+--- a/retailers/baby-factory/index.js
++++ b/retailers/baby-factory/index.js
+@@ -6,6 +6,7 @@
+  */
+ 
+ import { EstarCategoryClient } from "../_lib/estar-category.js";
++import { ESTAR_USER_AGENT } from "../_lib/estar-ua.js";
+ 
+ export const RETAILER = {
+   slug: "baby-factory",
+@@ -32,6 +33,7 @@ export function createClient(options = {}) {
+     categories: options.categories ?? CATEGORIES,
+     // Server-side ?p=N paging verified live (?p=2 disjoint from p=1).
+     pageParam: options.pageParam ?? "p",
++    userAgent: ESTAR_USER_AGENT,
+     ...options,
+   });
+ }
+diff --git a/retailers/glassons/index.js b/retailers/glassons/index.js
+index 2e41241..c05e778 100644
+--- a/retailers/glassons/index.js
++++ b/retailers/glassons/index.js
+@@ -9,6 +9,7 @@ paginate server-side (?p=N), walked via pageParam.
+  */
+ 
+ import { EstarCategoryClient } from "../_lib/estar-category.js";
++import { ESTAR_USER_AGENT } from "../_lib/estar-ua.js";
+ 
+ export const RETAILER = {
+   slug: "glassons",
+@@ -34,6 +35,7 @@ export function createClient(options = {}) {
+     categories: options.categories ?? CATEGORIES,
+     // Server-side ?p=N paging verified live (p2 mostly disjoint from p1).
+     pageParam: options.pageParam ?? "p",
++    userAgent: ESTAR_USER_AGENT,
+     ...options,
+   });
+ }
+diff --git a/retailers/liquorland/index.js b/retailers/liquorland/index.js
+index 091d6a3..be67fa4 100644
+--- a/retailers/liquorland/index.js
++++ b/retailers/liquorland/index.js
+@@ -6,6 +6,7 @@
+  */
+ 
+ import { EstarCategoryClient } from "../_lib/estar-category.js";
++import { ESTAR_USER_AGENT } from "../_lib/estar-ua.js";
+ 
+ export const RETAILER = {
+   slug: "liquorland",
+@@ -24,6 +25,7 @@ export function createClient(options = {}) {
+     scopeName: "Liquorland Online",
+     categories: options.categories ?? CATEGORIES,
+     pageParam: "p",
++    userAgent: ESTAR_USER_AGENT,
+     ...options,
+   });
+ }
+diff --git a/retailers/number-one-shoes/index.js b/retailers/number-one-shoes/index.js
+index a113c55..85363dd 100644
+--- a/retailers/number-one-shoes/index.js
++++ b/retailers/number-one-shoes/index.js
+@@ -8,6 +8,7 @@
+  */
+ 
+ import { EstarCategoryClient } from "../_lib/estar-category.js";
++import { ESTAR_USER_AGENT } from "../_lib/estar-ua.js";
+ 
+ export const RETAILER = {
+   slug: "number-one-shoes",
+@@ -26,6 +27,7 @@ export function createClient(options = {}) {
+     scopeName: "Number One Shoes Online",
+     categories: options.categories ?? CATEGORIES,
+     pageParam: "p",
++    userAgent: ESTAR_USER_AGENT,
+     ...options,
+   });
+ }
+diff --git a/retailers/postie/index.js b/retailers/postie/index.js
+index 814a313..702fe62 100644
+--- a/retailers/postie/index.js
++++ b/retailers/postie/index.js
+@@ -8,6 +8,7 @@ pages embed the full payload as `window.category = { ...{...} }` (locale
+  */
+ 
+ import { EstarCategoryClient } from "../_lib/estar-category.js";
++import { ESTAR_USER_AGENT } from "../_lib/estar-ua.js";
+ 
+ export const RETAILER = {
+   slug: "postie",
+@@ -35,6 +36,7 @@ export function createClient(options = {}) {
+     categories: options.categories ?? CATEGORIES,
+     // Server-side ?p=N paging verified live (womens ?p=2 disjoint).
+     pageParam: options.pageParam ?? "p",
++    userAgent: ESTAR_USER_AGENT,
+     ...options,
+   });
+ }
+diff --git a/retailers/whitcoulls/index.js b/retailers/whitcoulls/index.js
+index e2bffe6..dc0e8c8 100644
+--- a/retailers/whitcoulls/index.js
++++ b/retailers/whitcoulls/index.js
+@@ -6,6 +6,7 @@
+  */
+ 
+ import { EstarCategoryClient } from "../_lib/estar-category.js";
++import { ESTAR_USER_AGENT } from "../_lib/estar-ua.js";
+ 
+ export const RETAILER = {
+   slug: "whitcoulls",
+@@ -32,6 +33,7 @@ export function createClient(options = {}) {
+     categories: options.categories ?? CATEGORIES,
+     // Server-side ?p=N paging verified live (art-craft ?p=2 disjoint).
+     pageParam: options.pageParam ?? "p",
++    userAgent: ESTAR_USER_AGENT,
+     ...options,
+   });
+ }
+> openrouter-deepseek-v4.1-flash · deepseek/deepseek-v4.1-flash
+[0m$ [0mcd /Users/server/Development/nz-grocery-prices && git show dac33da:retailers/_lib/estar-category.js
+/**
+ * eStar-style "window.category" JSON adapter for the retailers/ campaign.
+ *
+ * Several NZ storefronts (Liquorland, Baby Factory, Whitcoulls) embed the
+ * whole category payload as `window.category = {...}` in a script tag:
+ * items[] with productid/description/variants[].unitprice and friends.
+ * Category pages paginate server-side (?p=N); pass pageParam: "p" to walk
+ * past page 1 (verified live on liquorland, baby-factory, whitcoulls,
+ * glassons, postie, number-one-shoes).
+ */
+
+import { BROWSER_UA, getText } from "./http.js";
+import { buildObservation, toCents } from "./observation.js";
+
+/** String-aware scan for the first balanced `{…}` object at/after `from`. */
+function balancedObject(text, from) {
+  let start = -1;
+  let depth = 0;
+  let inString = false;
+  let escape = false;
+  for (let i = from; i < text.length; i += 1) {
+    const ch = text[i];
+    if (inString) {
+      if (escape) escape = false;
+      else if (ch === "\\") escape = true;
+      else if (ch === '"') inString = false;
+      continue;
+    }
+    if (ch === '"') {
+      inString = true;
+    } else if (ch === "{") {
+      if (start === -1) start = i;
+      depth += 1;
+    } else if (ch === "}") {
+      if (start === -1) continue;
+      depth -= 1;
+      if (depth === 0) return text.slice(start, i + 1);
+    }
+  }
+  return null;
+}
+
+/**
+ * Extract the JSON object assigned to `marker` (e.g. "window.category")
+ * from an HTML page. Handles storefronts that spread a serialized payload
+ * into the assignment — `window.category = { ...{"items":[…]} }` falls
+ * back to parsing the spread payload itself.
+ */
+export function parseWindowJson(html, marker = "window.category") {
+  if (typeof html !== "string") return undefined;
+  const markerIndex = html.indexOf(marker);
+  if (markerIndex === -1) return undefined;
+  const eq = html.indexOf("=", markerIndex);
+  if (eq === -1 || eq - markerIndex > marker.length + 8) return undefined;
+  const slice = balancedObject(html, eq);
+  if (!slice) return undefined;
+  try {
+    return JSON.parse(slice);
+  } catch { /* not pure JSON — try the spread payload below */ }
+  const dots = slice.indexOf("...");
+  if (dots !== -1) {
+    const inner = balancedObject(slice, slice.indexOf("{", dots));
+    if (inner) {
+      try {
+        return JSON.parse(inner);
+      } catch { /* give up */ }
+    }
+  }
+  return undefined;
+}
+
+export function parseEstarItems(json) {
+  return Array.isArray(json?.items) ? json.items : [];
+}
+
+function isPriced(value) {
+  return typeof value === "number" || (typeof value === "string" && value.trim() !== "");
+}
+
+function firstPricedVariant(item) {
+  // Liquorland/eStar nest the variant array under stylecolour.
+  const variants = Array.isArray(item?.variants)
+    ? item.variants
+    : Array.isArray(item?.stylecolour?.variants)
+      ? item.stylecolour.variants
+      : [];
+  return variants.find((v) => isPriced(v?.unitprice) || isPriced(v?.saleprice)) ?? variants[0];
+}
+
+/** Default item → buildObservation spec mapping for the eStar family. */
+export function mapEstarItem(item, store) {
+  const variant = firstPricedVariant(item);
+  const current = toCents(variant?.unitprice ?? variant?.saleprice);
+  const id = item?.productid ?? item?.id;
+  const name = item?.description ?? item?.name;
+  if (id === undefined || !name || current === undefined || current <= 0) return undefined;
+  const wasRaw = variant?.originalunitprice ?? variant?.baseunitprice;
+  const hideWas = variant?.hidewasprice ?? item?.hidewasprice;
+  const was = hideWas ? undefined : toCents(wasRaw);
+  const urlPath = item?.url ?? (item?.stylecolour?.urlkey ? `${item.stylecolour.urlkey}` : undefined);
+  // Barcode fields are only trusted as GTINs at EAN-8/13 lengths — some
+  // retailers (Liquorland) keep 6-digit stock codes in the same field.
+  const gtin = String(variant?.barcode ?? "").replace(/\D/g, "");
+  return {
+    slug: store.retailer,
+    storeId: store.scopeId,
+    storeName: store.name,
+    origin: store.origin,
+    retailerProductId: String(id),
+    url: urlPath ? (urlPath.startsWith("http") ? urlPath : `${store.origin}/${urlPath.replace(/^\//, "")}`) : undefined,
+    name,
+    brand: typeof item?.label === "string" && item.label ? item.label : undefined,
+    gtin: gtin.length >= 8 && gtin.length <= 14 ? gtin : undefined,
+    image: item?.images?.[0]?.src ?? undefined,
+    regularCents: was !== undefined && was > current ? was : current,
+    ...(was !== undefined && was > current ? { promoCents: current } : {}),
+  };
+}
+
+export class EstarCategoryClient {
+  constructor(options = {}) {
+    if (!options.slug || !options.origin) {
+      throw new TypeError("EstarCategoryClient requires slug and origin");
+    }
+    if (!Array.isArray(options.categories) || options.categories.length === 0) {
+      throw new TypeError("EstarCategoryClient requires categories: [path, ...]");
+    }
+    this.origin = options.origin.replace(/\/$/, "");
+    this.slug = options.slug;
+    this.scopeId = options.scopeId ?? "online";
+    this.scopeName = options.scopeName ?? options.slug;
+    this.categories = options.categories;
+    // Server-side pagination param (e.g. "p" on Liquorland); eStar sites
+    // paginate client-side, so leaving it undefined walks page 1 only.
+    this.pageParam = options.pageParam;
+    this.mapItem = options.mapItem ?? mapEstarItem;
+    this.headers = { "user-agent": options.userAgent ?? BROWSER_UA, ...options.headers };
+    this.#fetch = options.fetch ?? globalThis.fetch;
+    this.#timeout = options.timeout ?? 25000;
+    this.#retry = options.retry;
+  }
+  #fetch;
+  #timeout;
+  #retry;
+
+  getStore() {
+    return {
+      id: `${this.slug}:${this.scopeId}`,
+      retailer: this.slug,
+      scopeId: this.scopeId,
+      name: this.scopeName,
+      origin: this.origin,
+    };
+  }
+
+  async listCategoryPage(category, page) {
+    let url = `${this.origin}/${category.replace(/^\//, "")}`;
+    if (this.pageParam && page > 1) {
+      url += `${url.includes("?") ? "&" : "?"}${this.pageParam}=${page}`;
+    }
+    const html = await getText(url, {
+      fetch: this.#fetch,
+      headers: this.headers,
+      timeout: this.#timeout,
+      retry: this.#retry,
+      operation: `estar ${this.slug} ${category} p${page}`,
+    });
+    return parseEstarItems(parseWindowJson(html));
+  }
+
+  async collectProducts({ maxPages = 20, observedAt } = {}) {
+    const store = this.getStore();
+    const seen = new Set();
+    const observations = [];
+    for (const category of this.categories) {
+      const label = category.split("?")[0].split("/").filter(Boolean).join("/");
+      const pages = this.pageParam ? maxPages : 1;
+      for (let page = 1; page <= pages; page += 1) {
+        let items;
+        try {
+          items = await this.listCategoryPage(category, page);
+        } catch (error) {
+          if (page === 1) {
+            console.error(`estar ${this.slug}: skipping category ${category}: ${error.message}`);
+            break;
+          }
+          throw error;
+        }
+        let fresh = 0;
+        for (const item of items) {
+          // Embedded payloads occasionally carry null/junk entries; they
+          // must be skipped by the mapper, not crash the dedupe key.
+          const key = String(item?.productid ?? item?.id ?? "");
+          if (seen.has(key)) continue;
+          seen.add(key);
+          const spec = this.mapItem(item, store);
+          const observation = spec ? buildObservation({ ...spec, observedAt }) : undefined;
+          if (observation) {
+            if (label) {
+              observation.product.categories = [label, ...(observation.product.categories ?? [])];
+            }
+            observations.push(observation);
+            fresh += 1;
+          }
+        }
+        if (fresh === 0) break;
+      }
+    }
+    return observations;
+  }
+}
+[0m$ [0mcd /Users/server/Development/nz-grocery-prices && git show dac33da:test/retailers/estar-category.test.js
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import {
+  parseWindowJson,
+  parseEstarItems,
+  mapEstarItem,
+  EstarCategoryClient,
+} from "../../retailers/_lib/estar-category.js";
+import { parseObservation } from "../../src/domain/observation.js";
+
+const ITEM = {
+  productid: 125404,
+  description: "The People's Rose 750ml",
+  label: "The People's",
+  stylecolour: {
+    urlkey: "the-peoples-rose-750ml-230496",
+    variants: [
+      {
+        barcode: "230496",
+        currency: "NZD",
+        baseunitprice: "14.99",
+        unitprice: "12.99",
+      },
+    ],
+  },
+  images: [{ src: "https://img.example/rose.jpg" }],
+};
+
+const PAYLOAD = {
+  type: "category",
+  categoryid: 5,
+  items: [ITEM],
+  pagination: { currentPage: 1, itemsPerPage: 24, totalItems: 7304 },
+};
+
+test("parseWindowJson parses plain and spread-payload assignments", () => {
+  const plain = parseWindowJson(`<script>window.category = ${JSON.stringify(PAYLOAD)};</script>`);
+  assert.equal(plain.items.length, 1);
+  const spread = parseWindowJson(
+    `<script>window.category = { ...${JSON.stringify(PAYLOAD)} };</script>`,
+  );
+  assert.equal(spread.items.length, 1);
+  assert.equal(parseWindowJson("<p>nothing here</p>"), undefined);
+  assert.equal(parseWindowJson(undefined), undefined);
+  assert.equal(parseWindowJson(null), undefined);
+});
+
+test("parseEstarItems tolerates missing arrays", () => {
+  assert.deepEqual(parseEstarItems(PAYLOAD).length, 1);
+  assert.deepEqual(parseEstarItems({}), []);
+  assert.deepEqual(parseEstarItems(undefined), []);
+});
+
+test("mapEstarItem maps variant prices, brand, and skips junk barcodes", () => {
+  const store = { retailer: "llexample", scopeId: "online", name: "LL", origin: "https://llexample.co.nz" };
+  const spec = mapEstarItem(ITEM, store);
+  assert.equal(spec.retailerProductId, "125404");
+  assert.equal(spec.name, "The People's Rose 750ml");
+  assert.equal(spec.brand, "The People's");
+  // barcode 230496 is a 6-digit stock code: not trusted as a GTIN
+  assert.equal(spec.gtin, undefined);
+  assert.equal(spec.regularCents, 1499);
+  assert.equal(spec.promoCents, 1299);
+});
+
+test("live-shaped variant: boolean saleprice is not a price; variant hidewasprice suppresses promo", () => {
+  const store = { retailer: "llexample", scopeId: "online", name: "LL", origin: "https://llexample.co.nz" };
+  const item = {
+    ...ITEM,
+    stylecolour: {
+      ...ITEM.stylecolour,
+      variants: [
+        { unitprice: "12.99", saleprice: false, originalunitprice: "14.99", hidewasprice: true },
+      ],
+    },
+  };
+  const spec = mapEstarItem(item, store);
+  assert.equal(spec.regularCents, 1299);
+  assert.equal(spec.promoCents, undefined);
+});
+
+test("EstarCategoryClient walks server-paginated categories and stops on duplicates", async () => {
+  const makeItem = (id) => ({
+    ...ITEM,
+    productid: id,
+    stylecolour: {
+      ...ITEM.stylecolour,
+      variants: [{ unitprice: "12.99", baseunitprice: null }],
+    },
+  });
+  const pages = {
+    1: [125404],
+    2: [125405],
+    3: [125404], // duplicate -> the walk stops here
+  };
+  const client = new EstarCategoryClient({
+    slug: "llexample",
+    origin: "https://llexample.co.nz",
+    categories: ["wine"],
+    pageParam: "p",
+    fetch: async (url) => {
+      const page = Number(new URL(url).searchParams.get("p") ?? 1);
+      const ids = pages[page];
+      if (!ids) throw new Error(`unexpected page ${page}`);
+      const payload = { ...PAYLOAD, items: ids.map(makeItem) };
+      return {
+        ok: true,
+        status: 200,
+        statusText: "OK",
+        headers: { get: () => undefined },
+        body: {},
+        text: async () => `<script>window.category = { ...${JSON.stringify(payload)} };</script>`,
+      };
+    },
+  });
+  const observations = await client.collectProducts({ observedAt: "2026-09-06T00:00:00.000Z" });
+  assert.equal(observations.length, 2);
+  for (const observation of observations) parseObservation(observation);
+  assert.deepEqual(observations.map((o) => o.product.id).sort(), ["llexample:125404", "llexample:125405"]);
+  assert.deepEqual(observations[0].product.categories, ["wine"]);
+});
+
+test("a null entry among embedded items is skipped by the walk, not a crash", async () => {
+  const client = new EstarCategoryClient({
+    slug: "llexample",
+    origin: "https://llexample.co.nz",
+    categories: ["wine"],
+    fetch: async () => ({
+      ok: true,
+      status: 200,
+      statusText: "OK",
+      headers: { get: () => undefined },
+      body: {},
+      text: async () =>
+        `<script>window.category = { ...${JSON.stringify({ ...PAYLOAD, items: [null, ITEM] })} };</script>`,
+    }),
+  });
+  const observations = await client.collectProducts({ observedAt: "2026-09-06T00:00:00.000Z" });
+  assert.equal(observations.length, 1);
+  assert.equal(observations[0].product.id, "llexample:125404");
+});
+> openrouter-deepseek-v4.1-flash · deepseek/deepseek-v4.1-flash
+[0m$ [0mcd /Users/server/Development/nz-grocery-prices && git show dac33da:retailers/_lib/http.js
+/**
+ * Shared HTTP plumbing for the retailers/ campaign adapters.
+ *
+ * Reuses the hardened fetchWithRetry/parseJsonResponse seams from
+ * src/adapters (timeouts, retry with backoff, WAF-context errors, body cap)
+ * so every campaign client inherits the same failure semantics.
+ */
+
+import { fetchWithRetry, parseJsonResponse, readBodyText } from "../../src/adapters/fetch-with-retry.js";
+
+export const BROWSER_UA =
+  "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.0.0 Safari/537.36";
+
+/**
+ * Per-origin request pacing. Campaign hosts are ordinary storefronts, but
+ * some platforms throttle per client IP across ALL their stores (Shopify's
+ * shared edge in particular): one fast sweep over many Shopify hosts reads
+ * as one abusive client and 429s the rest of the batch. Adapters on the
+ * default global fetch therefore space their requests per origin; an
+ * injected fetch (tests, offline fixtures, curl transports) skips pacing
+ * unless it opts in with `pace: true`.
+ */
+export const DEFAULT_REQUEST_GAP_MS = 500;
+const defaultClock = { now: () => Date.now(), sleep: (ms) => new Promise((resolveSleep) => setTimeout(resolveSleep, ms)) };
+const originChains = new Map();
+
+/**
+ * Serialize per origin — or per `chainKey` when given, so one process can
+ * share a chain across many origins of the same platform (Shopify's shared
+ * edge throttles per client IP across all its stores). `clock` is
+ * injectable for tests.
+ */
+export async function paceOrigin(origin, gapMs = DEFAULT_REQUEST_GAP_MS, clock = defaultClock, chainKey) {
+  if (!gapMs || gapMs <= 0) return;
+  const key = chainKey ?? origin;
+  let state = originChains.get(key);
+  if (!state) {
+    state = { lastAt: 0, chain: Promise.resolve() };
+    originChains.set(key, state);
+  }
+  const run = state.chain.then(async () => {
+    const wait = state.lastAt + gapMs - clock.now();
+    if (wait > 0) await clock.sleep(wait);
+    state.lastAt = clock.now();
+  });
+  state.chain = run.catch(() => {});
+  await run;
+}
+
+/**
+ * Origin pacing applies to the real network transport and is skipped for
+ * test seams unless explicitly opted into. Clients materialize the default
+ * fetch (`options.fetch ?? globalThis.fetch`), so a materialized
+ * globalThis.fetch must still pace — only a genuinely injected transport
+ * (fixture, curl) counts as a seam.
+ */
+export function shouldPace(options) {
+  if (options.pace !== undefined) return options.pace;
+  return options.fetch === undefined || options.fetch === globalThis.fetch;
+}
+
+export function assertOk(response, operation) {
+  if (response.ok) return response;
+  throw new Error(`${operation} failed: ${response.status} ${response.statusText}`);
+}
+
+/** Drop undefined header values so fetch never sends literal "undefined". */
+function cleanHeaders(headers) {
+  return Object.fromEntries(Object.entries(headers ?? {}).filter(([, v]) => v !== undefined));
+}
+
+/** Origin of a URL object or string, or null when unparseable. */
+function originOf(url) {
+  try {
+    return new URL(url).origin;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * GET a URL and parse the body as JSON, with retries and hard errors that
+ * name the operation. `options`: { fetch, headers, timeout, retry, signal,
+ * pace, gapMs, paceKey, allowedStatus } — statuses listed in allowedStatus (e.g.
+ * 404/410 for sitemap-lagged delistings) return undefined instead of
+ * throwing, letting callers skip dead items without aborting a walk.
+ */
+export async function getJson(url, options = {}) {
+  const { fetch, headers, timeout, retry, signal, gapMs, allowedStatus, paceKey } = options;
+  if (shouldPace(options)) {
+    await paceOrigin(originOf(url), gapMs, defaultClock, paceKey);
+  }
+  const response = await fetchWithRetry(url, {
+    fetch,
+    headers: cleanHeaders({ accept: "application/json", ...headers }),
+    timeout,
+    retry,
+    signal,
+  });
+  if (Array.isArray(allowedStatus) && allowedStatus.includes(response.status)) {
+    return undefined;
+  }
+  assertOk(response, options.operation ?? url.toString());
+  return parseJsonResponse(response, options.operation ?? url.toString());
+}
+
+/** GET a URL as text (HTML grids, JSONP, anything not-quite-JSON).
+ * `options`: { fetch, headers, timeout, retry, signal, pace, gapMs }. */
+export async function getText(url, options = {}) {
+  const { fetch, headers, timeout, retry, signal, gapMs, paceKey } = options;
+  if (shouldPace(options)) {
+    await paceOrigin(originOf(url), gapMs, defaultClock, paceKey);
+  }
+  const response = await fetchWithRetry(url, {
+    fetch,
+    // No application/json here: CS-Cart and friends switch to their AJAX
+    // renderer when the request advertises JSON support.
+    headers: cleanHeaders({ accept: "text/html,application/xhtml+xml,*/*;q=0.8", ...headers }),
+    timeout,
+    retry,
+    signal,
+  });
+  assertOk(response, options.operation ?? url.toString());
+  return readBodyText(response, { label: options.operation ?? url.toString() });
+}
+
+/**
+ * Walk numeric pages until `isDone(result)` is true or `maxPages` is hit.
+ * `fetchPage(page)` returns one awaited page result; `onPage(result)` may
+ * collect it. The walker never swallows fetch errors.
+ */
+export async function collectPages({ fetchPage, isDone, maxPages = Number.POSITIVE_INFINITY, onPage }) {
+  const results = [];
+  for (let page = 1; page <= maxPages; page += 1) {
+    const result = await fetchPage(page);
+    results.push(result);
+    onPage?.(result, page);
+    if (isDone?.(result, page)) break;
+  }
+  return results;
+}
+
+/** Human display store descriptor shared by all campaign clients. */
+export function onlineStore({ slug, scopeId = "online", scopeName, origin, region }) {
+  return {
+    id: `${slug}:${scopeId}`,
+    retailer: slug,
+    name: scopeName ?? `${slug} online`,
+    ...(region ? { region } : {}),
+    ...(origin ? { origin } : {}),
+  };
+}
+[0m$ [0mcd /Users/server/Development/nz-grocery-prices && git grep -n "EstarCategoryClient\|estar" dac33da -- retailers | grep -v "estar-category.js:"
+dac33da:retailers/baby-factory/index.js:8:import { EstarCategoryClient } from "../_lib/estar-category.js";
+dac33da:retailers/baby-factory/index.js:9:import { ESTAR_USER_AGENT } from "../_lib/estar-ua.js";
+dac33da:retailers/baby-factory/index.js:15:  platform: "estar-json",
+dac33da:retailers/baby-factory/index.js:29:  return new EstarCategoryClient({
+dac33da:retailers/glassons/README.md:12:estar-category parser handles the spread). The `/nz` path prefix selects
+dac33da:retailers/glassons/index.js:11:import { EstarCategoryClient } from "../_lib/estar-category.js";
+dac33da:retailers/glassons/index.js:12:import { ESTAR_USER_AGENT } from "../_lib/estar-ua.js";
+dac33da:retailers/glassons/index.js:31:  return new EstarCategoryClient({
+dac33da:retailers/liquorland/index.js:8:import { EstarCategoryClient } from "../_lib/estar-category.js";
+dac33da:retailers/liquorland/index.js:9:import { ESTAR_USER_AGENT } from "../_lib/estar-ua.js";
+dac33da:retailers/liquorland/index.js:22:  return new EstarCategoryClient({
+dac33da:retailers/number-one-shoes/index.js:10:import { EstarCategoryClient } from "../_lib/estar-category.js";
+dac33da:retailers/number-one-shoes/index.js:11:import { ESTAR_USER_AGENT } from "../_lib/estar-ua.js";
+dac33da:retailers/number-one-shoes/index.js:24:  return new EstarCategoryClient({
+dac33da:retailers/postie/index.js:10:import { EstarCategoryClient } from "../_lib/estar-category.js";
+dac33da:retailers/postie/index.js:11:import { ESTAR_USER_AGENT } from "../_lib/estar-ua.js";
+dac33da:retailers/postie/index.js:32:  return new EstarCategoryClient({
+dac33da:retailers/whitcoulls/index.js:8:import { EstarCategoryClient } from "../_lib/estar-category.js";
+dac33da:retailers/whitcoulls/index.js:9:import { ESTAR_USER_AGENT } from "../_lib/estar-ua.js";
+dac33da:retailers/whitcoulls/index.js:15:  platform: "estar-json",
+dac33da:retailers/whitcoulls/index.js:29:  return new EstarCategoryClient({
+> openrouter-deepseek-v4.1-flash · deepseek/deepseek-v4.1-flash
+[0m$ [0mcd /Users/server/Development/nz-grocery-prices && ls data/logs/ 2>/dev/null | head; echo '=== health runs ==='; rg -n '"runId":"2026-09-(19|20|21|22|23)-0500"' data/logs/nz-grocery-retailers.health.jsonl | head
+nz-grocery-breadth.agent.err.log
+nz-grocery-breadth.agent.out.log
+nz-grocery-breadth.error.log
+nz-grocery-breadth.health.jsonl
+nz-grocery-breadth.log
+nz-grocery-retailers.agent.err.log
+nz-grocery-retailers.agent.out.log
+nz-grocery-retailers.health.jsonl
+nz-grocery-retailers.log
+=== health runs ===
+4136:{"phase":"collect","stamp":"2026-09-18T17:00:00.751Z","runId":"2026-09-19-0500","slug":"highness","outcome":"ok","observations":500,"rejected":0,"seconds":1.625,"exitCode":0,"error":null,"detail":null,"at":"2026-09-18T17:00:02.692Z","attempt":1}
+4137:{"phase":"collect","stamp":"2026-09-18T17:00:00.751Z","runId":"2026-09-19-0500","slug":"hyperdrive","outcome":"ok","observations":38,"rejected":0,"seconds":1.786,"exitCode":0,"error":null,"detail":null,"at":"2026-09-18T17:00:02.861Z","attempt":1}
+4138:{"phase":"collect","stamp":"2026-09-18T17:00:00.751Z","runId":"2026-09-19-0500","slug":"hikoco","outcome":"ok","observations":250,"rejected":0,"seconds":1.399,"exitCode":0,"error":null,"detail":null,"at":"2026-09-18T17:00:02.974Z","attempt":1}
+4139:{"phase":"collect","stamp":"2026-09-18T17:00:00.751Z","runId":"2026-09-19-0500","slug":"hyper-ride","outcome":"ok","observations":33,"rejected":0,"seconds":2.734,"exitCode":0,"error":null,"detail":null,"at":"2026-09-18T17:00:03.808Z","attempt":1}
+4140:{"phase":"collect","stamp":"2026-09-18T17:00:00.751Z","runId":"2026-09-19-0500","slug":"hunting-fishing","outcome":"ok","observations":370,"rejected":0,"seconds":2.816,"exitCode":0,"error":null,"detail":null,"at":"2026-09-18T17:00:03.889Z","attempt":1}
+4141:{"phase":"collect","stamp":"2026-09-18T17:00:00.751Z","runId":"2026-09-19-0500","slug":"hobby-land","outcome":"ok","observations":471,"rejected":0,"seconds":1.417,"exitCode":0,"error":null,"detail":null,"at":"2026-09-18T17:00:04.392Z","attempt":1}
+4142:{"phase":"collect","stamp":"2026-09-18T17:00:00.751Z","runId":"2026-09-19-0500","slug":"hive-k-beauty","outcome":"ok","observations":491,"rejected":0,"seconds":2.109,"exitCode":0,"error":null,"detail":null,"at":"2026-09-18T17:00:04.802Z","attempt":1}
+4143:{"phase":"collect","stamp":"2026-09-18T17:00:00.751Z","runId":"2026-09-19-0500","slug":"hogarth-chocolate","outcome":"ok","observations":16,"rejected":0,"seconds":0.882,"exitCode":0,"error":null,"detail":null,"at":"2026-09-18T17:00:05.274Z","attempt":1}
+4144:{"phase":"collect","stamp":"2026-09-18T17:00:00.751Z","runId":"2026-09-19-0500","slug":"honeys-of-nz","outcome":"ok","observations":258,"rejected":0,"seconds":1.054,"exitCode":0,"error":null,"detail":null,"at":"2026-09-18T17:00:05.857Z","attempt":1}
+4145:{"phase":"collect","stamp":"2026-09-18T17:00:00.751Z","runId":"2026-09-19-0500","slug":"hoopla-kids","outcome":"ok","observations":500,"rejected":0,"seconds":1.347,"exitCode":0,"error":null,"detail":null,"at":"2026-09-18T17:00:06.622Z","attempt":1}
+[0m$ [0mcd /Users/server/Development/nz-grocery-prices && git grep -n "userAgent\|ESTAR_USER_AGENT\|BROWSER_UA" dac33da -- test | head -30; echo '=== fetch-with-retry ==='; git show dac33da:src/adapters/fetch-with-retry.js | head -120
+dac33da:test/adapters/fetch-with-retry.test.js:428:    assert.ok(client.userAgent);
+dac33da:test/adapters/foodstuffs-mobile.test.js:30:  it("accepts custom apiOrigin and userAgent", () => {
+dac33da:test/adapters/foodstuffs-mobile.test.js:34:      userAgent: "CustomApp/1.0",
+dac33da:test/retailers/curl-transport.test.js:21:    userAgent: "agent/1.0",
+dac33da:test/warehouse-breadth.test.js:51:    userAgent: "test-agent",
+dac33da:test/warehouse-breadth.test.js:587:    const t = createCurlTransport({ execFile: ef, curlPath: "curl", userAgent: "test" });
+dac33da:test/warehouse-breadth.test.js:604:    const t = createCurlTransport({ execFile: ef, curlPath: "curl", userAgent: "test" });
+dac33da:test/warehouse-breadth.test.js:621:    const transport = createCurlTransport({ execFile: ef, curlPath: "curl", userAgent: "test" });
+dac33da:test/warehouse-breadth.test.js:650:    const t = createCurlTransport({ execFile: ef, curlPath: "curl", userAgent: "test" });
+dac33da:test/warehouse-breadth.test.js:658:    const t = createCurlTransport({ execFile: ef, curlPath: "curl", userAgent: "test" });
+dac33da:test/warehouse-breadth.test.js:666:    const t = createCurlTransport({ execFile: ef, curlPath: "curl", userAgent: "test" });
+dac33da:test/warehouse-breadth.test.js:678:    const t = createCurlTransport({ execFile: ef, curlPath: "curl", userAgent: "test" });
+dac33da:test/warehouse-breadth.test.js:691:    const t = createCurlTransport({ execFile: ef, curlPath: "curl", userAgent: "test" });
+=== fetch-with-retry ===
+export class TimeoutError extends Error {
+  get name() { return 'TimeoutError' }
+}
+
+/**
+ * Hard cap on buffered response bodies (matches the curl adapters'
+ * maxBuffer). A retailer (or anything in between) serving an unbounded
+ * body must not balloon collector memory.
+ */
+const MAX_BODY_BYTES = 20 * 1024 * 1024;
+
+async function readStreamCapped(body, maxBytes, label) {
+  const reader = body.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value?.byteLength ?? value?.length ?? 0;
+      if (total > maxBytes) {
+        throw new Error(`${label}: streamed past the ${maxBytes} byte cap mid-read`);
+      }
+      chunks.push(value);
+    }
+  } catch (error) {
+    try { await body.cancel(); } catch { /* teardown is best-effort */ }
+    throw error;
+  } finally {
+    try { reader.releaseLock(); } catch { /* already released */ }
+  }
+  return Buffer.concat(chunks.map((chunk) => Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)))
+    .toString('utf8');
+}
+
+/**
+ * Read a response body to a string, refusing to buffer more than maxBytes.
+ * A declared Content-Length over the cap is refused before any read;
+ * streamed bodies are capped chunk-wise; non-stream bodies (test doubles)
+ * fall back to .text() and are checked against the cap after the read —
+ * a non-stream transport cannot be capped mid-read.
+ */
+export async function readBodyText(response, { maxBytes = MAX_BODY_BYTES, label = 'response body' } = {}) {
+  const declared = Number.parseInt(response?.headers?.get?.('content-length') ?? '', 10);
+  if (Number.isFinite(declared) && declared > maxBytes) {
+    try { await response.body?.cancel?.(); } catch { /* teardown is best-effort */ }
+    throw new Error(`${label}: declared Content-Length ${declared} exceeds the ${maxBytes} byte cap`);
+  }
+  if (response?.body && typeof response.body.getReader === 'function') {
+    return readStreamCapped(response.body, maxBytes, label);
+  }
+  if (typeof response?.text === 'function') {
+    const text = await response.text();
+    const bytes = Buffer.byteLength(text, 'utf8');
+    if (bytes > maxBytes) {
+      throw new Error(
+        `${label}: non-stream body is ${bytes} bytes, over the ${maxBytes} byte cap ` +
+        '(non-stream transports cannot be capped mid-read)',
+      );
+    }
+    return text;
+  }
+  throw new Error(`${label}: response exposes neither a stream nor text() to read`);
+}
+
+function jsonContextError(response, operation, text, cause) {
+  const prefix = text ? String(text).slice(0, 120).replace(/\s+/g, ' ').trim() : '';
+  const contentType = response?.headers?.get?.('content-type') ?? 'unknown content-type';
+  return new Error(
+    `${operation}: expected JSON but got ${response?.status ?? '?'} ${response?.statusText ?? ''} ` +
+    `(${contentType}) — ${cause.message}` + (prefix ? `; body starts: ${prefix}` : ''),
+  );
+}
+
+/**
+ * Read a JSON response hardened against the failure modes that cost
+ * diagnosis time: a WAF challenge served with status 200 must produce an
+ * error naming the operation, status, content-type, and a body prefix —
+ * not a bare "Unexpected token". Bodies go through readBodyText so they
+ * are size-capped. Response doubles that expose only .json() (no stream,
+ * no text) still work.
+ */
+export async function parseJsonResponse(response, operation, { maxBytes = MAX_BODY_BYTES } = {}) {
+  if (!response?.body && typeof response?.json === 'function') {
+    try {
+      return await response.json();
+    } catch (error) {
+      throw jsonContextError(response, operation, undefined, error);
+    }
+  }
+  const text = await readBodyText(response, { maxBytes, label: `${operation} response` });
+  try {
+    return JSON.parse(text);
+  } catch (error) {
+    throw jsonContextError(response, operation, text, error);
+  }
+}
+
+function isRetryableStatus(status) {
+  return status === 429 || status === 502 || status === 503 || status === 504;
+}
+
+function isRetryableNetworkError(error) {
+  if (error.name === 'TimeoutError') return true;
+  if (error.cause?.code === 'ECONNRESET') return true;
+  if (error.cause?.code === 'ETIMEDOUT') return true;
+  if (error.cause?.code === 'ECONNREFUSED') return true;
+  if (error.cause?.code === 'ENOTFOUND') return true;
+  if (error.cause?.code === 'EAI_AGAIN') return true;
+  return false;
+}
+
+function parseRetryAfterSeconds(response, clock, maxDelay) {
+  const header = response.headers?.get('retry-after');
+  if (!header) return null;
+  const seconds = Number(header);
+  if (Number.isInteger(seconds) && seconds >= 0) {
+    return Math.min(seconds * 1000, maxDelay);
+  }
+  const parsed = Date.parse(header);
+> openrouter-deepseek-v4.1-flash · deepseek/deepseek-v4.1-flash
+[0m$ [0mcd /Users/server/Development/nz-grocery-prices && for slug in liquorland postie number-one-shoes baby-factory whitcoulls glassons; do echo "=== $slug ==="; rg -n "\"slug\":\"$slug\"" data/logs/nz-grocery-retailers.health.jsonl | rg -o '"runId":"[^"]*","slug":"[^"]*","outcome":"[^"]*","observations":[0-9]*' | tail -12; done
+=== liquorland ===
+"runId":"2026-09-13-1205","slug":"liquorland","outcome":"ok","observations":110
+"runId":"2026-09-15-0500","slug":"liquorland","outcome":"ok","observations":110
+"runId":"2026-09-17-0500","slug":"liquorland","outcome":"ok","observations":110
+"runId":"2026-09-19-0500","slug":"liquorland","outcome":"empty","observations":0
+"runId":"2026-09-21-0500","slug":"liquorland","outcome":"ok","observations":111
+=== postie ===
+"runId":"2026-09-13-1207","slug":"postie","outcome":"ok","observations":290
+"runId":"2026-09-15-0500","slug":"postie","outcome":"ok","observations":295
+"runId":"2026-09-17-0500","slug":"postie","outcome":"ok","observations":292
+"runId":"2026-09-19-0500","slug":"postie","outcome":"empty","observations":0
+"runId":"2026-09-21-0500","slug":"postie","outcome":"ok","observations":292
+=== number-one-shoes ===
+"runId":"2026-09-13-1207","slug":"number-one-shoes","outcome":"ok","observations":86
+"runId":"2026-09-15-0500","slug":"number-one-shoes","outcome":"ok","observations":82
+"runId":"2026-09-17-0500","slug":"number-one-shoes","outcome":"ok","observations":83
+"runId":"2026-09-19-0500","slug":"number-one-shoes","outcome":"empty","observations":0
+"runId":"2026-09-21-0500","slug":"number-one-shoes","outcome":"ok","observations":85
+=== baby-factory ===
+"runId":"2026-09-13-1159","slug":"baby-factory","outcome":"ok","observations":51
+"runId":"2026-09-14-0500","slug":"baby-factory","outcome":"ok","observations":51
+"runId":"2026-09-16-0500","slug":"baby-factory","outcome":"ok","observations":51
+"runId":"2026-09-18-0500","slug":"baby-factory","outcome":"empty","observations":0
+"runId":"2026-09-20-0500","slug":"baby-factory","outcome":"ok","observations":52
+"runId":"2026-09-22-0500","slug":"baby-factory","outcome":"ok","observations":52
+=== whitcoulls ===
+"runId":"2026-09-13-1158","slug":"whitcoulls","outcome":"ok","observations":96
+"runId":"2026-09-14-0500","slug":"whitcoulls","outcome":"ok","observations":96
+"runId":"2026-09-16-0500","slug":"whitcoulls","outcome":"ok","observations":96
+"runId":"2026-09-18-0500","slug":"whitcoulls","outcome":"empty","observations":0
+"runId":"2026-09-20-0500","slug":"whitcoulls","outcome":"ok","observations":96
+"runId":"2026-09-22-0500","slug":"whitcoulls","outcome":"ok","observations":96
+=== glassons ===
+"runId":"2026-09-13-1202","slug":"glassons","outcome":"ok","observations":73
+"runId":"2026-09-14-0500","slug":"glassons","outcome":"ok","observations":74
+"runId":"2026-09-16-0500","slug":"glassons","outcome":"ok","observations":79
+"runId":"2026-09-18-0500","slug":"glassons","outcome":"empty","observations":0
+"runId":"2026-09-20-0500","slug":"glassons","outcome":"ok","observations":76
+"runId":"2026-09-22-0500","slug":"glassons","outcome":"ok","observations":72
+> openrouter-deepseek-v4.1-flash · deepseek/deepseek-v4.1-flash
+[0m$ [0mcd /Users/server/Development/nz-grocery-prices && echo '=== empty slugs 2026-09-18-0500 ==='; rg '"runId":"2026-09-18-0500"' data/logs/nz-grocery-retailers.health.jsonl | rg '"outcome":"empty"' | rg -o '"slug":"[^"]*"'; echo '=== 2026-09-19-0500 empty ==='; rg '"runId":"2026-09-19-0500"' data/logs/nz-grocery-retailers.health.jsonl | rg '"outcome":"empty"' | rg -o '"slug":"[^"]*"'
+=== empty slugs 2026-09-18-0500 ===
+"slug":"whitcoulls"
+"slug":"baby-factory"
+"slug":"glassons"
+=== 2026-09-19-0500 empty ===
+"slug":"liquorland"
+"slug":"number-one-shoes"
+"slug":"postie"
+[0m$ [0mcd /Users/server/Development/nz-grocery-prices && git grep -n "userAgent\|headers:" dac33da -- scripts/collect.js scripts/retailers*.js scripts/*.js 2>/dev/null | rg -i "useragent|createClient|headers" | head -30; echo '=== loader ==='; git grep -n "createClient" dac33da -- scripts src | head
+dac33da:scripts/capture-har.js:191:        headers: headersToHar(record.request.headers),
+dac33da:scripts/capture-har.js:212:        headers: headersToHar(record.response.headers),
+=== loader ===
+dac33da:scripts/capture-har.js:79:function createClient(webSocketUrl) {
+dac33da:scripts/capture-har.js:128:const client = createClient(page.webSocketDebuggerUrl);
+> openrouter-deepseek-v4.1-flash · deepseek/deepseek-v4.1-flash
+[0m$ [0mcd /Users/server/Development/nz-grocery-prices && git show dac33da:scripts/collect.js 2>/dev/null | rg -n "createClient|userAgent|user-agent|options" | head -40
+(no output)
+[0m$ [0mcd /Users/server/Development/nz-grocery-prices && git grep -ln "retailers/" dac33da -- scripts src | head; echo '---'; git grep -n "\.createClient\|import(" dac33da -- scripts | rg -i retailer | head -20
+dac33da:scripts/import-observations.js
+dac33da:scripts/retailers-nightly.js
+---
+> openrouter-deepseek-v4.1-flash · deepseek/deepseek-v4.1-flash
+[0m$ [0mcd /Users/server/Development/nz-grocery-prices && git show dac33da:scripts/import-observations.js | rg -n "createClient|userAgent|user-agent|create|options|import\(" | head -40
+(no output)
+[0m$ [0mcd /Users/server/Development/nz-grocery-prices && git grep -rln "createClient" dac33da -- . | head -20
+dac33da:HANDOFF.md
+dac33da:docs/agent/verification.md
+dac33da:docs/apis/platform-storefronts.md
+dac33da:docs/apis/shared-transport.md
+dac33da:retailers/86-parts/collect.js
+dac33da:retailers/86-parts/index.js
+dac33da:retailers/99-bikes/collect.js
+dac33da:retailers/99-bikes/index.js
+dac33da:retailers/_lib/runner.js
+dac33da:retailers/a-court-brands/collect.js
+dac33da:retailers/a-court-brands/index.js
+dac33da:retailers/about-face/collect.js
+dac33da:retailers/about-face/index.js
+dac33da:retailers/ac-homestore/collect.js
+dac33da:retailers/ac-homestore/index.js
+dac33da:retailers/aje-nz/collect.js
+dac33da:retailers/aje-nz/index.js
+dac33da:retailers/aka-aka-brewing/collect.js
+dac33da:retailers/aka-aka-brewing/index.js
+dac33da:retailers/akaaka-brewing/collect.js
+> openrouter-deepseek-v4.1-flash · deepseek/deepseek-v4.1-flash
+[0m$ [0mcd /Users/server/Development/nz-grocery-prices && git show dac33da:retailers/_lib/runner.js
+/**
+ * Generic collection CLI for the retailers/ campaign.
+ *
+ * Each retailer folder exposes a thin collect.js:
+ *
+ *   import { runCollect } from "../_lib/runner.js";
+ *   import { RETAILER, createClient } from "./index.js";
+ *   await runCollect({ RETAILER, createClient }, import.meta);
+ *
+ * The runner validates every observation with the canonical parseObservation
+ * before writing JSONL, refuses to touch the live archive, and only writes
+ * where an explicit --out points. Campaign collection never mutates
+ * data/prices.jsonl implicitly.
+ */
+
+import { appendFile, writeFile } from "node:fs/promises";
+import { parseObservation } from "../../src/domain/observation.js";
+import { assertNotLiveArchive } from "../../scripts/lib/breadth-helpers.js";
+
+export function parseArgs(argv) {
+  const args = { _: [] };
+  for (let i = 0; i < argv.length; i += 1) {
+    const token = argv[i];
+    if (!token.startsWith("--")) {
+      args._.push(token);
+      continue;
+    }
+    const key = token.slice(2);
+    if (key === "stdout" || key === "force") {
+      args[key] = true;
+      continue;
+    }
+    args[key] = argv[i + 1];
+    i += 1;
+  }
+  return args;
+}
+
+function usage(slug) {
+  return (
+    `usage: node retailers/${slug}/collect.js (--out FILE | --stdout) ` +
+    `[--max-pages N] [--page-size N] [--max-observations N] [--category HANDLE] [--query TERM] [--origin URL] [--force]`
+  );
+}
+
+/**
+ * Run the campaign collection flow for one retailer.
+ *
+ * ctx: { RETAILER: {slug, ...}, createClient: (options) => client }
+ * The client must expose either collectProducts(options) (catalog families)
+ * or searchProducts({query, ...}) plus listCategory({handle, ...}) — the
+ * runner picks based on flags: --query -> searchProducts, --category ->
+ * listCategory, otherwise collectProducts.
+ *
+ * Flags map onto client options: --max-pages bounds pagination, --page-size
+ * bounds each request, --max-observations slices the result (runner-side,
+ * after collection).
+ */
+export async function runCollect(ctx, importMeta) {
+  const slug = ctx.RETAILER.slug;
+  const args = parseArgs(process.argv.slice(2));
+  if (!args.out && !args.stdout) {
+    console.error(usage(slug));
+    process.exitCode = 2;
+    return;
+  }
+
+  const maxPages = args["max-pages"] ? Number(args["max-pages"]) : undefined;
+  const pageSize = args["page-size"] ? Number(args["page-size"]) : undefined;
+  const maxObservations = args["max-observations"] ? Number(args["max-observations"]) : undefined;
+  const options = {
+    ...(maxPages !== undefined ? { maxPages } : {}),
+    ...(pageSize !== undefined ? { pageSize } : {}),
+  };
+
+  const client = ctx.createClient(
+    args.origin === undefined ? {} : { origin: args.origin },
+  );
+  let observations;
+  if (args.query) {
+    observations = await client.searchProducts({ query: args.query, ...options });
+  } else if (args.category) {
+    observations = await client.listCategory(args.category, options);
+  } else if (typeof client.collectProducts === "function") {
+    observations = await client.collectProducts(options);
+  } else {
+    throw new TypeError(`${slug} client exposes neither collectProducts nor searchProducts`);
+  }
+  if (maxObservations !== undefined) observations = observations.slice(0, maxObservations);
+
+  const valid = observations.map((observation) => parseObservation(observation));
+  if (!args.stdout) {
+    assertNotLiveArchive(args.out);
+    if (args.force) {
+      await writeFile(args.out, `${valid.map((o) => JSON.stringify(o)).join("\n")}\n`, "utf8");
+    } else {
+      await appendFile(args.out, `${valid.map((o) => JSON.stringify(o)).join("\n")}\n`, "utf8");
+    }
+    console.log(
+      `${slug}: wrote ${valid.length} observations (${observations.length - valid.length} rejected) to ${args.out}`,
+    );
+  } else {
+    for (const observation of valid) console.log(JSON.stringify(observation));
+  }
+  if (valid.length === 0) {
+    console.error(`${slug}: collection produced zero valid observations`);
+    process.exitCode = 1;
+  }
+  return valid;
+}
+[0m$ [0mcd /Users/server/Development/nz-grocery-prices && git show dac33da:retailers/postie/collect.js; echo '=== liquorland collect ==='; git show dac33da:retailers/liquorland/collect.js
+#!/usr/bin/env node
+/**
+ * Postie collector CLI. Writes validated PriceObservation JSONL to an
+ * explicit --out file (never the live archive) or --stdout.
+ *
+ *   node retailers/postie/collect.js --stdout --max-pages 1
+ */
+
+import { runCollect } from "../_lib/runner.js";
+import { RETAILER, createClient } from "./index.js";
+
+await runCollect({ RETAILER, createClient }, import.meta);
+=== liquorland collect ===
+#!/usr/bin/env node
+/**
+ * Liquorland collector CLI. Writes validated PriceObservation JSONL to an
+ * explicit --out file (never the live archive) or --stdout.
+ *
+ *   node retailers/liquorland/collect.js --stdout --max-pages 1
+ */
+
+import { runCollect } from "../_lib/runner.js";
+import { RETAILER, createClient } from "./index.js";
+
+await runCollect({ RETAILER, createClient }, import.meta);
+> openrouter-deepseek-v4.1-flash · deepseek/deepseek-v4.1-flash
+[91m[1mError: [0mUpstream error from Relace: The model stopped before completing the response.
+> openrouter-deepseek-v4.1-flash · deepseek/deepseek-v4.1-flash
+[0m$ [0mcd /Users/server/Development/nz-grocery-prices && git show dac33da:scripts/retailers-nightly.js | rg -n "collect.js|spawn|userAgent|env|args|origin" | head -30
+1:#!/usr/bin/env node
+44: * per-origin gap) — some platforms (Shopify's shared edge) throttle per
+58:import { spawn } from "node:child_process";
+176:/** Sorted roster slugs: retailers/ subfolders that ship a collect.js. */
+182:      return statSync(dir).isDirectory() && existsSync(join(dir, "collect.js"));
+230: * Classify one collect.js run. Outcome vocabulary:
+253:export function runIdFor(now, offsetHours = Number(process.env.NZ_TZ_OFFSET_H ?? nzOffsetHours(now))) {
+291: *   collectSlug — async (slug, { outFile, args }) => { exitCode, stdout, timedOut }
+345:    const raw = await opts.collectSlug(slug, { outFile, args: collectArgs });
+535:/** Default seams: spawn the real collect.js; import through the repository. */
+537:  return (slug, { outFile, args }) =>
+539:      const child = spawn(
+541:        [join(retailersDir, slug, "collect.js"), ...args],
+[0m$ [0mcd /Users/server/Development/nz-grocery-prices && for r in 2026-09-20-0500 2026-09-21-0500 2026-09-22-0500 2026-09-23-0500; do echo "=== $r ==="; rg "\"runId\":\"$r\"" data/logs/nz-grocery-retailers.health.jsonl | rg 'liquorland|postie|number-one-shoes|baby-factory|whitcoulls|glassons'; done
+=== 2026-09-20-0500 ===
+{"phase":"collect","stamp":"2026-09-19T17:00:01.142Z","runId":"2026-09-20-0500","slug":"whitcoulls","outcome":"ok","observations":96,"rejected":0,"seconds":3.295,"exitCode":0,"error":null,"detail":null,"at":"2026-09-19T17:00:06.612Z","attempt":1}
+{"phase":"collect","stamp":"2026-09-19T17:00:01.142Z","runId":"2026-09-20-0500","slug":"baby-factory","outcome":"ok","observations":52,"rejected":0,"seconds":3.298,"exitCode":0,"error":null,"detail":null,"at":"2026-09-19T17:00:12.482Z","attempt":1}
+{"phase":"collect","stamp":"2026-09-19T17:00:01.142Z","runId":"2026-09-20-0500","slug":"glassons","outcome":"ok","observations":76,"rejected":0,"seconds":2.604,"exitCode":0,"error":null,"detail":null,"at":"2026-09-19T17:00:25.361Z","attempt":1}
+{"phase":"import","stamp":"2026-09-19T17:00:01.142Z","at":"2026-09-19T17:10:55.540Z","runId":"2026-09-20-0500","slug":"whitcoulls","appended":62,"error":null}
+{"phase":"import","stamp":"2026-09-19T17:00:01.142Z","at":"2026-09-19T17:17:06.318Z","runId":"2026-09-20-0500","slug":"baby-factory","appended":10,"error":null}
+{"phase":"import","stamp":"2026-09-19T17:00:01.142Z","at":"2026-09-19T17:36:48.515Z","runId":"2026-09-20-0500","slug":"glassons","appended":58,"error":null}
+=== 2026-09-21-0500 ===
+{"phase":"collect","stamp":"2026-09-20T17:00:02.681Z","runId":"2026-09-21-0500","slug":"liquorland","outcome":"ok","observations":111,"rejected":0,"seconds":3.243,"exitCode":0,"error":null,"detail":null,"at":"2026-09-20T17:00:09.541Z","attempt":1}
+{"phase":"collect","stamp":"2026-09-20T17:00:02.681Z","runId":"2026-09-21-0500","slug":"number-one-shoes","outcome":"ok","observations":85,"rejected":0,"seconds":1.818,"exitCode":0,"error":null,"detail":null,"at":"2026-09-20T17:00:23.486Z","attempt":1}
+{"phase":"collect","stamp":"2026-09-20T17:00:02.681Z","runId":"2026-09-21-0500","slug":"postie","outcome":"ok","observations":292,"rejected":0,"seconds":3.634,"exitCode":0,"error":null,"detail":null,"at":"2026-09-20T17:00:37.336Z","attempt":1}
+{"phase":"import","stamp":"2026-09-20T17:00:02.681Z","at":"2026-09-20T17:32:53.483Z","runId":"2026-09-21-0500","slug":"liquorland","appended":140,"error":null}
+{"phase":"import","stamp":"2026-09-20T17:00:02.681Z","at":"2026-09-20T17:43:06.924Z","runId":"2026-09-21-0500","slug":"number-one-shoes","appended":50,"error":null}
+{"phase":"import","stamp":"2026-09-20T17:00:02.681Z","at":"2026-09-20T17:49:20.351Z","runId":"2026-09-21-0500","slug":"postie","appended":153,"error":null}
+=== 2026-09-22-0500 ===
+{"phase":"collect","stamp":"2026-09-21T17:00:02.866Z","runId":"2026-09-22-0500","slug":"whitcoulls","outcome":"ok","observations":96,"rejected":0,"seconds":3.38,"exitCode":0,"error":null,"detail":null,"at":"2026-09-21T17:00:07.399Z","attempt":1}
+{"phase":"collect","stamp":"2026-09-21T17:00:02.866Z","runId":"2026-09-22-0500","slug":"baby-factory","outcome":"ok","observations":52,"rejected":0,"seconds":3.59,"exitCode":0,"error":null,"detail":null,"at":"2026-09-21T17:00:13.632Z","attempt":1}
+{"phase":"collect","stamp":"2026-09-21T17:00:02.866Z","runId":"2026-09-22-0500","slug":"glassons","outcome":"ok","observations":72,"rejected":0,"seconds":2.394,"exitCode":0,"error":null,"detail":null,"at":"2026-09-21T17:00:24.855Z","attempt":1}
+{"phase":"import","stamp":"2026-09-21T17:00:02.866Z","at":"2026-09-21T17:12:27.743Z","runId":"2026-09-22-0500","slug":"whitcoulls","appended":38,"error":null}
+{"phase":"import","stamp":"2026-09-21T17:00:02.866Z","at":"2026-09-21T17:19:40.278Z","runId":"2026-09-22-0500","slug":"baby-factory","appended":12,"error":null}
+{"phase":"import","stamp":"2026-09-21T17:00:02.866Z","at":"2026-09-21T17:42:34.880Z","runId":"2026-09-22-0500","slug":"glassons","appended":53,"error":null}
+=== 2026-09-23-0500 ===
+> openrouter-deepseek-v4.1-flash · deepseek/deepseek-v4.1-flash
+[0m$ [0mcd /Users/server/Development/nz-grocery-prices && git grep -n "user-agent\|cleanHeaders(" dac33da -- retailers/_lib/estar-category.js retailers/_lib/http.js; git grep -n "ESTAR_USER_AGENT" dac33da -- retailers | rg "estar-ua.js"
+dac33da:retailers/_lib/estar-category.js:137:    this.headers = { "user-agent": options.userAgent ?? BROWSER_UA, ...options.headers };
+dac33da:retailers/_lib/http.js:68:function cleanHeaders(headers) {
+dac33da:retailers/_lib/http.js:95:    headers: cleanHeaders({ accept: "application/json", ...headers }),
+dac33da:retailers/_lib/http.js:118:    headers: cleanHeaders({ accept: "text/html,application/xhtml+xml,*/*;q=0.8", ...headers }),
+dac33da:retailers/_lib/estar-ua.js:13:export const ESTAR_USER_AGENT = "";
+dac33da:retailers/baby-factory/index.js:9:import { ESTAR_USER_AGENT } from "../_lib/estar-ua.js";
+dac33da:retailers/glassons/index.js:12:import { ESTAR_USER_AGENT } from "../_lib/estar-ua.js";
+dac33da:retailers/liquorland/index.js:9:import { ESTAR_USER_AGENT } from "../_lib/estar-ua.js";
+dac33da:retailers/number-one-shoes/index.js:11:import { ESTAR_USER_AGENT } from "../_lib/estar-ua.js";
+dac33da:retailers/postie/index.js:11:import { ESTAR_USER_AGENT } from "../_lib/estar-ua.js";
+dac33da:retailers/whitcoulls/index.js:9:import { ESTAR_USER_AGENT } from "../_lib/estar-ua.js";
+> openrouter-deepseek-v4.1-flash · deepseek/deepseek-v4.1-flash
+**MINOR**
+
+- Scope complete: all six eStar call sites patched — `retailers/{baby-factory,glassons,liquorland,number-one-shoes,postie,whitcoulls}/index.js` each import `ESTAR_USER_AGENT`; `git grep EstarCategoryClient` at dac33da shows no seventh user, so no uncovered family member.
+- Empty UA genuinely reaches the wire: `retailers/_lib/http.js:68` `cleanHeaders` drops only `undefined`, so `""` survives; `retailers/_lib/estar-category.js:137` uses `??`, which preserves `""` (falsy-but-defined) — the fallback to `BROWSER_UA` cannot silently re-trigger.
+- No caller overwrite: `retailers/_lib/runner.js:73` passes only `{}`/`{origin}`, and `scripts/retailers-nightly.js:537` spawns `collect.js` with positional args only — no userAgent is injected on the nightly path, so the committed empty UA is what ran.
+- `...options` spread follows `userAgent`, so an explicit caller override still wins — matches the documented "caller can still set userAgent"; not a leak.
+- Header casing: single lowercase `"user-agent"` key, undici `Headers` is case-insensitive — no duplicate/browser UA appended; no casing bypass.
+- Nightly evidence validates it: whitcoulls/baby-factory/glassons went `empty` at `2026-09-18-0500`; liquorland/number-one-shoes/postie at `2026-09-19-0500`; all six `ok` with historical counts from `2026-09-20-0500`/`2026-09-21-0500` (whitcoulls 96, baby-factory 52, glassons 76/72, liquorland 111, postie 292, n1s 85).
+- Commit-message scope understates: the platform had already 406'd three slugs on `2026-09-18-0500`, not just the cited 09-19 attempt — cosmetic, but the narrative is incomplete.
+- **Test gap (the real finding):** `test/retailers/estar-category.test.js` at dac33da has zero `userAgent`/`ESTAR_USER_AGENT` assertions (verified via `git grep` — only unrelated tests reference it). Tests are *honest* (no false claim) but *silent*: a regression re-defaulting to `BROWSER_UA` would pass the suite and only surface in a nightly outage.
+- **Duplication risk:** the constant is centralized in `retailers/_lib/estar-ua.js:13`, but the wiring `userAgent: ESTAR_USER_AGENT` is copied into six `index.js` files rather than defaulting inside `EstarCategoryClient`; a future seventh eStar member silently rejoins the 406 until wired.
+- Not addressed (and unobserved, so not blocking): redirect/cookie handling is untouched; `fetchWithRetry` follows redirects by default and `getText` sends no cookies, and paging stayed healthy, so no bypass was demonstrated.

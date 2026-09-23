@@ -167,7 +167,16 @@ function createStaticFallback(publicDir, logger, { immutableAssets = false } = {
 
   return (req, res, pathname, requestId) => {
     try {
-      const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+      let url;
+      try {
+        url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+      } catch {
+        // The Host header is client-controlled; a malformed value must not
+        // reach the outer catch's 500 (#94 family).
+        res.writeHead(400, { 'content-type': 'text/plain' });
+        res.end('Bad request');
+        return;
+      }
       let filePathname;
       try {
         filePathname = decodeURIComponent(url.pathname);

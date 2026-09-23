@@ -178,6 +178,32 @@ describe('static serving', () => {
     }
   });
 
+  it('answers 400 for a malformed Host header on the request loop (#94 family)', async () => {
+    const srv = createTestStaticServer();
+    try {
+      const port = await srv.server.start(0);
+      // Raw request so the malformed Host reaches the server verbatim.
+      const res = await rawRequest(port, '/style.css', { headers: { host: 'exa mple.com' } });
+      assert.equal(res.status, 400);
+      assert.ok(res.body.includes('BAD_REQUEST'));
+    } finally {
+      await srv.close();
+    }
+  });
+
+  it('static fallback answers 400 for a malformed Host header when driven directly (#94 family)', () => {
+    const fallback = createStaticFallback(join(tmpdir(), 'static-host-test-missing'), console);
+    let status = 0;
+    let body = '';
+    const res = {
+      writeHead: s => { status = s; },
+      end: b => { body = b; },
+    };
+    fallback({ method: 'GET', url: '/x', headers: { host: 'exa mple.com' } }, res, '/x', 'req-1');
+    assert.equal(status, 400);
+    assert.equal(body, 'Bad request');
+  });
+
   it('returns 404 for missing asset (not SPA fallback)', async () => {
     const srv = createTestStaticServer();
     try {

@@ -69,6 +69,17 @@ function decodeComponent(value, what) {
   }
 }
 
+// The Host header is client-controlled and feeds the URL base, so a malformed
+// value makes the URL constructor throw a raw TypeError that the request loop
+// would map to 500 (#94 family). Reject the request as 400 instead.
+function requestUrl(req) {
+  try {
+    return new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+  } catch {
+    throw new StatusError(400, 'BAD_REQUEST', 'Malformed Host header');
+  }
+}
+
 // Marks a handler result as byte-stable for a window of time so the transport
 // layer can reuse the serialized JSON and compressed bytes across requests
 // instead of re-running JSON.stringify + compression per response. Handlers
@@ -249,7 +260,7 @@ export class Server {
     try {
       this.#checkCSRF(req);
 
-      const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+      const url = requestUrl(req);
       const pathname = url.pathname.replace(/\/+$/, '') || '/';
       const queryObj = Object.fromEntries(url.searchParams);
 

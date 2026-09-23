@@ -288,11 +288,15 @@ export function streakFromSummaries(lines, currentDay = null) {
         (Date.parse(`${anchor}T00:00:00Z`) - Date.parse(`${day}T00:00:00Z`)) / 86400000,
       );
       if (delta === 0) continue;
-      if (delta > 1) break;
+      // Exactly 1 day continues the chain; a gap (>1), a future-dated line
+      // (<1), or NaN from a date-shaped but invalid runId all stop the walk.
+      if (delta !== 1) break;
     }
     if (entry.healthy === true) {
       streak += 1;
-      anchor = day;
+      // Only the anchored walk carries the anchor forward; in legacy mode a
+      // reassigned anchor would silently date-check every later line.
+      if (currentDay !== null) anchor = day;
     } else {
       break;
     }

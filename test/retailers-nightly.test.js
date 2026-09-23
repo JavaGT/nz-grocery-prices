@@ -467,8 +467,23 @@ test("streakFromSummaries: anchored walk breaks on a missing night (#138)", () =
   );
   // A summary without a parseable runId date is unverifiable under the anchor.
   assert.equal(streakFromSummaries([JSON.stringify({ phase: "summary", healthy: true })], "2026-09-25"), 0);
-  // Unanchored callers keep the legacy chain-walk (no anchor supplied).
+  // Unanchored callers keep the legacy chain-walk (no anchor supplied):
+  // multiple lines with date gaps still count, so this pin fails if the
+  // anchored walk ever leaks into legacy mode (hostile review on 73db745).
   assert.equal(streakFromSummaries([sline(true, "2026-09-23-0500")]), 1);
+  assert.equal(
+    streakFromSummaries([sline(true, "2026-09-21-0500"), sline(true, "2026-09-24-0500")]),
+    2,
+  );
+  // Date-shaped but invalid runId dates stop the anchored walk instead of
+  // counting (NaN delta) or mis-skipping (future-dated line).
+  assert.equal(
+    streakFromSummaries(
+      [sline(true, "2026-13-45-0500"), sline(true, "2026-09-24-0500")],
+      "2026-09-25",
+    ),
+    1,
+  );
 });
 
 test("nightly rotation: batch window, health lines, cursor advance, streak across runs", async () => {

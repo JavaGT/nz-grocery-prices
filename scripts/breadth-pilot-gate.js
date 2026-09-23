@@ -9,8 +9,8 @@
 // that run and each retailer's LAST line is exit=0 with healthy:true — the
 // nightly's catch-up retry (BREADTH-17) re-runs a bootstrap-aborted banner
 // under the same run stamp, so the latest line is the verdict. A "night" is
-// the NZST calendar date the run belongs to; the streak counts consecutive
-// healthy nights backward from the most recent run.
+// the calendar date (NZST or NZDT, derived per stamp) the run belongs to; the
+// streak counts consecutive healthy nights backward from the most recent run.
 //
 // Usage:
 //   node scripts/breadth-pilot-gate.js [--health-log <path>] [--target N]

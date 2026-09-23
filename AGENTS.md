@@ -10,7 +10,10 @@ dependencies, `node:test`. **Node 26.3.1+** for the app server / SQLite; Node
 2. Read `docs/agent/project-map.md` — structure and ownership boundaries.
 3. Read `docs/agent/command-map.md` — install/build/test/run commands.
 4. Read `docs/agent/verification.md` — required checks and test seams.
-5. Skim `HANDOFF.md` for current state and gotchas.
+5. Skim `HANDOFF.md` for gotchas. Its status snapshot is dated — for actual
+   current state read the newest `artifacts/automation-receipts/<date>/`
+   receipt and `gh -R JavaGT/nz-grocery-prices issue list --state open`
+   (HANDOFF has listed closed tickets as open before, e.g. #53 on 09-15).
 6. For architecture decisions, read `DECISIONLOG.md`.
 
 ## Default workflow
@@ -105,3 +108,11 @@ behavior lessons go in `~/.config/opencode/rules/lessons.md`.)
   the real network (#82 — an unpaced nightly sweep 429'd 151/250 retailers
   on Shopify's shared edge). New adapters: don't bypass `getJson`/`getText`
   pacing; test seams inject a fixture fetch, which is what skips it.
+- 2026-09-24 — A health streak counted from log lines is only as honest as
+  its date contiguity: a run that dies before writing its summary leaves a
+  HOLE, not an unhealthy line, and a line-counting walk silently bridges it
+  (#137: the 09-24 rotation died mid-import with no summary line; #138: fix
+  anchors streakFromSummaries to the current run's NZ date — a delta other
+  than exactly 1 night breaks the chain). Any new streak/gate counted from
+  appended lines must anchor the same way, and "no summary line for a run"
+  is a failure signal, never absence of evidence.

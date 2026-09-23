@@ -441,6 +441,36 @@ test("streakFromSummaries counts consecutive healthy runs backward", () => {
   assert.equal(streakFromSummaries([]), 0);
 });
 
+test("streakFromSummaries: anchored walk breaks on a missing night (#138)", () => {
+  const sline = (healthy, runId) => JSON.stringify({ phase: "summary", healthy, runId });
+  // Normal chain: each prior summary is exactly one night behind the next.
+  assert.equal(
+    streakFromSummaries([sline(true, "2026-09-23-0500"), sline(true, "2026-09-24-0500")], "2026-09-25"),
+    2,
+  );
+  // The 09-24 runner died before its summary (#137): the newest prior summary
+  // is two nights old, the chain is unverifiable, the streak must reset to 0.
+  assert.equal(streakFromSummaries([sline(true, "2026-09-23-0500")], "2026-09-25"), 0);
+  // A same-night rerun supersedes the earlier summary without double-counting
+  // and without resetting the chain.
+  assert.equal(
+    streakFromSummaries(
+      [sline(true, "2026-09-23-0500"), sline(false, "2026-09-24-0500"), sline(true, "2026-09-24-0600")],
+      "2026-09-25",
+    ),
+    2,
+  );
+  // An unhealthy line still breaks the chain.
+  assert.equal(
+    streakFromSummaries([sline(false, "2026-09-23-0500"), sline(true, "2026-09-24-0500")], "2026-09-25"),
+    1,
+  );
+  // A summary without a parseable runId date is unverifiable under the anchor.
+  assert.equal(streakFromSummaries([JSON.stringify({ phase: "summary", healthy: true })], "2026-09-25"), 0);
+  // Unanchored callers keep the legacy chain-walk (no anchor supplied).
+  assert.equal(streakFromSummaries([sline(true, "2026-09-23-0500")]), 1);
+});
+
 test("nightly rotation: batch window, health lines, cursor advance, streak across runs", async () => {
   const rosterSlugs = ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j"];
   const retailersDir = await makeRosterDir(rosterSlugs);

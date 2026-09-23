@@ -257,9 +257,19 @@ export function runIdFor(now, offsetHours = Number(process.env.NZ_TZ_OFFSET_H ??
   return `${date}-${hhmm}`;
 }
 
-/** Consecutive healthy summary runs, counting backward from the newest. */
-export function streakFromSummaries(lines) {
+/**
+ * Consecutive healthy summary nights, counting backward from the newest.
+ * With `currentDay` (the current run's NZ date, from its runId) the walk is
+ * date-contiguous: a night whose runner died before its summary write leaves
+ * no line at all, so without the anchor the gap would pass as health (#138).
+ * delta > 1 day breaks the streak; same-date lines are skipped (reruns that
+ * supersede each other must not double-count); a summary without a parseable
+ * runId date is unverifiable and stops the anchored walk. Without currentDay
+ * the legacy chain-walk is kept for callers that only have history.
+ */
+export function streakFromSummaries(lines, currentDay = null) {
   let streak = 0;
+  let anchor = currentDay;
   for (let i = lines.length - 1; i >= 0; i -= 1) {
     let entry = null;
     try {
@@ -268,8 +278,24 @@ export function streakFromSummaries(lines) {
       entry = null;
     }
     if (!entry || entry.phase !== "summary") continue;
-    if (entry.healthy === true) streak += 1;
-    else break;
+    const day =
+      typeof entry.runId === "string" && /^\d{4}-\d{2}-\d{2}/.test(entry.runId)
+        ? entry.runId.slice(0, 10)
+        : null;
+    if (anchor !== null) {
+      if (day === null) break;
+      const delta = Math.round(
+        (Date.parse(`${anchor}T00:00:00Z`) - Date.parse(`${day}T00:00:00Z`)) / 86400000,
+      );
+      if (delta === 0) continue;
+      if (delta > 1) break;
+    }
+    if (entry.healthy === true) {
+      streak += 1;
+      anchor = day;
+    } else {
+      break;
+    }
   }
   return streak;
 }
@@ -505,7 +531,9 @@ export async function runRetailersNightly(overrides = {}) {
   // prior + (healthy ? 1 : 0) returned the PRIOR streak on unhealthy runs;
   // force 0 so the summary field matches the true post-append count (the
   // next run's streakFromSummaries breaks at this unhealthy line anyway).
-  const streak = healthy ? streakFromSummaries([...priorSummaries]) + 1 : 0;
+  const streak = healthy
+    ? streakFromSummaries([...priorSummaries], runId.slice(0, 10)) + 1
+    : 0;
 
   const summary = {
     phase: "summary",

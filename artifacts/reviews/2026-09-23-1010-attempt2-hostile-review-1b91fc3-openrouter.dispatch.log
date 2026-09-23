@@ -1,0 +1,2607 @@
+[0m
+> openrouter-deepseek-v4.1-flash · deepseek/deepseek-v4.1-flash
+I'll start by inspecting the commit and the surrounding code.
+[0m$ [0mgit show 1b91fc3 --stat && echo "=====FULL DIFF=====" && git show 1b91fc3
+commit 1b91fc310d239072db4346d07b9353489b6e874b
+Author: JavaGT <java@javagrant.com>
+Date:   Wed Sep 23 14:51:42 2026 +1200
+
+    fix(server): malformed Host header answers 400, not 500 (#131)
+    
+    Fourth client-input-to-500 site of the #94 family: both request loops fed
+    the client-controlled Host header straight into the URL base, so a
+    malformed value threw a raw TypeError that surfaced as 500.
+    
+    - src/server/server.js: requestUrl() wraps the construction and throws
+      StatusError(400, BAD_REQUEST), same pattern as decodeComponent.
+    - src/app/server.js: static fallback gets the same inline 400 guard it
+      already uses for malformed percent-encoding.
+    - Pins: raw-socket test with a space-bearing Host through the real Server
+      loop, plus a direct-drive test of the fallback guard.
+    
+    Focused: node --test test/server/server-static.test.js (28 pass);
+    npm run check rc=0.
+
+ src/app/server.js                 | 11 ++++++++++-
+ src/server/server.js              | 13 ++++++++++++-
+ test/server/server-static.test.js | 26 ++++++++++++++++++++++++++
+ 3 files changed, 48 insertions(+), 2 deletions(-)
+=====FULL DIFF=====
+commit 1b91fc310d239072db4346d07b9353489b6e874b
+Author: JavaGT <java@javagrant.com>
+Date:   Wed Sep 23 14:51:42 2026 +1200
+
+    fix(server): malformed Host header answers 400, not 500 (#131)
+    
+    Fourth client-input-to-500 site of the #94 family: both request loops fed
+    the client-controlled Host header straight into the URL base, so a
+    malformed value threw a raw TypeError that surfaced as 500.
+    
+    - src/server/server.js: requestUrl() wraps the construction and throws
+      StatusError(400, BAD_REQUEST), same pattern as decodeComponent.
+    - src/app/server.js: static fallback gets the same inline 400 guard it
+      already uses for malformed percent-encoding.
+    - Pins: raw-socket test with a space-bearing Host through the real Server
+      loop, plus a direct-drive test of the fallback guard.
+    
+    Focused: node --test test/server/server-static.test.js (28 pass);
+    npm run check rc=0.
+
+diff --git a/src/app/server.js b/src/app/server.js
+index 266ffc2..35a9869 100644
+--- a/src/app/server.js
++++ b/src/app/server.js
+@@ -167,7 +167,16 @@ function createStaticFallback(publicDir, logger, { immutableAssets = false } = {
+ 
+   return (req, res, pathname, requestId) => {
+     try {
+-      const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
++      let url;
++      try {
++        url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
++      } catch {
++        // The Host header is client-controlled; a malformed value must not
++        // reach the outer catch's 500 (#94 family).
++        res.writeHead(400, { 'content-type': 'text/plain' });
++        res.end('Bad request');
++        return;
++      }
+       let filePathname;
+       try {
+         filePathname = decodeURIComponent(url.pathname);
+diff --git a/src/server/server.js b/src/server/server.js
+index 66e6f0b..7125401 100644
+--- a/src/server/server.js
++++ b/src/server/server.js
+@@ -69,6 +69,17 @@ function decodeComponent(value, what) {
+   }
+ }
+ 
++// The Host header is client-controlled and feeds the URL base, so a malformed
++// value makes the URL constructor throw a raw TypeError that the request loop
++// would map to 500 (#94 family). Reject the request as 400 instead.
++function requestUrl(req) {
++  try {
++    return new URL(req.url, `http://${req.headers.host || 'localhost'}`);
++  } catch {
++    throw new StatusError(400, 'BAD_REQUEST', 'Malformed Host header');
++  }
++}
++
+ // Marks a handler result as byte-stable for a window of time so the transport
+ // layer can reuse the serialized JSON and compressed bytes across requests
+ // instead of re-running JSON.stringify + compression per response. Handlers
+@@ -249,7 +260,7 @@ export class Server {
+     try {
+       this.#checkCSRF(req);
+ 
+-      const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
++      const url = requestUrl(req);
+       const pathname = url.pathname.replace(/\/+$/, '') || '/';
+       const queryObj = Object.fromEntries(url.searchParams);
+ 
+diff --git a/test/server/server-static.test.js b/test/server/server-static.test.js
+index 29c0ea2..e8b2375 100644
+--- a/test/server/server-static.test.js
++++ b/test/server/server-static.test.js
+@@ -178,6 +178,32 @@ describe('static serving', () => {
+     }
+   });
+ 
++  it('answers 400 for a malformed Host header on the request loop (#94 family)', async () => {
++    const srv = createTestStaticServer();
++    try {
++      const port = await srv.server.start(0);
++      // Raw request so the malformed Host reaches the server verbatim.
++      const res = await rawRequest(port, '/style.css', { headers: { host: 'exa mple.com' } });
++      assert.equal(res.status, 400);
++      assert.ok(res.body.includes('BAD_REQUEST'));
++    } finally {
++      await srv.close();
++    }
++  });
++
++  it('static fallback answers 400 for a malformed Host header when driven directly (#94 family)', () => {
++    const fallback = createStaticFallback(join(tmpdir(), 'static-host-test-missing'), console);
++    let status = 0;
++    let body = '';
++    const res = {
++      writeHead: s => { status = s; },
++      end: b => { body = b; },
++    };
++    fallback({ method: 'GET', url: '/x', headers: { host: 'exa mple.com' } }, res, '/x', 'req-1');
++    assert.equal(status, 400);
++    assert.equal(body, 'Bad request');
++  });
++
+   it('returns 404 for missing asset (not SPA fallback)', async () => {
+     const srv = createTestStaticServer();
+     try {
+[0m$ [0mgit status --porcelain=v1 && echo "=====LOG=====" && git log --oneline -5
+M retailers/_lib/estar-category.js
+ M retailers/_lib/jsonld-pdp.js
+ M retailers/_lib/magento-graphql.js
+ M test/retailers/estar-category.test.js
+ M test/retailers/jsonld-superliquor.test.js
+ M test/retailers/magento-graphql.test.js
+?? artifacts/automation-receipts/2026-09-23/2026-09-23-1010-attempt-2-nz-grocery-prices-1010.md
+?? artifacts/reviews/2026-09-23-1010-attempt2-hostile-review-1b91fc3-openrouter.dispatch.log
+?? artifacts/reviews/2026-09-23-1010-attempt2-ordinary-review-1b91fc3.dispatch.log
+=====LOG=====
+1b91fc3 fix(server): malformed Host header answers 400, not 500 (#131)
+b582200 docs(agent): 1010 attempt-1 (2026-09-23) — healthy night (gate 10/3, rotation 250/250); luna APPROVED closes #128/#94, #122 closed; hostile MINOR via owner-routed openrouter seat (#133); quick-scan no-finding + #131; config-review rules landed (#132)
+8e18446 docs(agent): 1010 attempt-1 (2026-09-20) — healthy night, estar watch clean (#126 closed); #128 pins + #94 third site landed; #122 bare-dir guard implemented; both review seats provider-dead (deferred)
+dab387b fix(server): static fallback answers 400 for malformed percent-encoding (#94)
+6f4ee1c test(scripts): pin the two review follow-ups from 11088ca (#128)
+> openrouter-deepseek-v4.1-flash · deepseek/deepseek-v4.1-flash
+Now let me examine the files at the commit and parent, plus the test helpers.
+[0m$ [0mgit show 1b91fc3:src/server/server.js
+import { createServer } from 'node:http';
+import { randomUUID } from 'node:crypto';
+import { gzipSync, brotliCompressSync, constants as zlibConstants } from 'node:zlib';
+
+const MAX_BODY = 65536;
+const MAX_COOKIE_LENGTH = 4096;
+const MAX_COOKIE_COUNT = 20;
+// JSON responses below this size go out uncompressed: the CPU cost of gzipping
+// outweighs the wire savings once headers are counted.
+const MIN_COMPRESS_BYTES = 1024;
+
+// Dynamic API bodies are brotli-compressed at an explicit quality (measured on
+// real payloads: q5 is smaller AND faster than gzip level 6 at ~60KB, ~1.2x
+// gzip CPU at ~14KB, for 5-11% fewer bytes). Quality 11, the static-file
+// default, costs ~20ms on the same body — far too slow per request.
+const BROTLI_DYNAMIC = { params: { [zlibConstants.BROTLI_PARAM_QUALITY]: 5 } };
+
+// Bound on the Server-side encoded-response cache (see CachedResponse): past
+// the cap, the oldest entry evicts — the same evict-oldest bound the deals
+// universe cache uses (#57). Clear-all here collapsed the cache to a single
+// slot under token rotation (#101). Entries hold serialized strings + one
+// compressed tail each, so 32 keeps worst-case memory at a few MB.
+const MAX_CACHED_BODIES = 32;
+
+// `{"_requestId":"<36-char uuid>"` — the per-request head of every cached
+// response body.
+const REQUEST_ID_PREFIX_TEMPLATE = '{"_requestId":"' + '0'.repeat(36) + '"';
+
+// Parses an Accept-Encoding header into { encoding: q } for the encodings this
+// server can produce (q=0 means "not accepted"). Single source of truth shared
+// with static serving in src/app/server.js.
+export function parseAcceptEncoding(header) {
+  const out = { gzip: 0, br: 0 };
+  if (!header) return out;
+  for (const part of String(header).split(',')) {
+    const pieces = part.trim().split(';');
+    const token = pieces[0].trim().toLowerCase();
+    if (!(token in out)) continue;
+    let q = 1;
+    for (const param of pieces.slice(1)) {
+      const p = param.trim();
+      if (p.startsWith('q=')) {
+        q = Number.parseFloat(p.slice(2));
+        if (!Number.isFinite(q)) q = 0;
+      }
+    }
+    out[token] = q;
+  }
+  return out;
+}
+
+export class StatusError extends Error {
+  constructor(status, code, message) {
+    super(message);
+    this.name = 'StatusError';
+    this.status = status;
+    this.code = code;
+  }
+}
+
+// Client-supplied strings (route params, cookie values) can carry invalid
+// percent-escapes (`%zz`); decodeURIComponent would throw a raw URIError that
+// the request loop would map to 500. Reject the request as 400 instead.
+function decodeComponent(value, what) {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    throw new StatusError(400, 'BAD_REQUEST', `Malformed percent-encoding in ${what}`);
+  }
+}
+
+// The Host header is client-controlled and feeds the URL base, so a malformed
+// value makes the URL constructor throw a raw TypeError that the request loop
+// would map to 500 (#94 family). Reject the request as 400 instead.
+function requestUrl(req) {
+  try {
+    return new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+  } catch {
+    throw new StatusError(400, 'BAD_REQUEST', 'Malformed Host header');
+  }
+}
+
+// Marks a handler result as byte-stable for a window of time so the transport
+// layer can reuse the serialized JSON and compressed bytes across requests
+// instead of re-running JSON.stringify + compression per response. Handlers
+// stay encoding-agnostic: they declare payload identity, the Server owns how
+// that becomes bytes.
+//
+// - token: identity of the payload content. It MUST change whenever the body
+//   would change (e.g. include the projection dbSignature and the computation
+//   generation) and MUST be unique per payload variant (per query shape, per
+//   user tiering, ...): the Server trusts it and serves the cached bytes.
+// - maxAgeMs: how long the encoded bytes may be reused; the freshness snapshot
+//   embedded in the response is frozen for the same window, which is safe
+//   because the projection only changes when the token changes (dbSignature).
+// - body: the plain response object. Keys `_requestId` / `_freshness` /
+//   `retryAfter` are reserved for the transport; bodies containing them (or
+//   non-plain-object bodies) fall back to the uncached path, which serializes
+//   exactly as before.
+export class CachedResponse {
+  constructor({ token, body, maxAgeMs = 0 }) {
+    this.token = String(token);
+    this.body = body;
+    this.maxAgeMs = Number(maxAgeMs);
+  }
+}
+
+export class Server {
+  #server = null;
+  #projDb = null;
+  #appDb = null;
+  #auth = null;
+  #log;
+  #clock;
+  #startedAt = 0;
+  #routes = [];
+  #fallback = null;
+  // token -> { createdAt, tail, gzipTail, plainSize } for CachedResponse
+  // bodies (see #respondCached).
+  #bodyCache = new Map();
+  // The _meta read runs at most once per JSON response; one prepared
+  // statement for the process instead of a re-prepare per request (the
+  // projection connection is read-only and its schema never changes).
+  #metaStatement = null;
+
+  constructor({ projDb, appDb, auth, logger = console, clock = Date.now } = {}) {
+    this.#projDb = projDb;
+    this.#appDb = appDb;
+    this.#auth = auth;
+    this.#log = logger;
+    this.#clock = clock;
+  }
+
+  get(path, handler) { return this.#route('GET', path, handler); }
+  post(path, handler) { return this.#route('POST', path, handler); }
+  put(path, handler) { return this.#route('PUT', path, handler); }
+  delete(path, handler) { return this.#route('DELETE', path, handler); }
+  patch(path, handler) { return this.#route('PATCH', path, handler); }
+
+  setFallback(handler) {
+    this.#fallback = handler;
+    return this;
+  }
+
+  #route(method, path, handler) {
+    const names = [];
+    const re = new RegExp(
+      '^' + path.replace(/:([a-zA-Z_]+)/g, (_, n) => { names.push(n); return '([^/]+)'; }) + '$'
+    );
+    this.#routes.push({ method, re, names, handler });
+    return this;
+  }
+
+  start(port = 0) {
+    return new Promise(resolve => {
+      this.#startedAt = this.#clock();
+      this.#server = createServer((req, res) => this.#handle(req, res));
+      this.#server.listen(port, () => resolve(this.#server.address().port));
+    });
+  }
+
+  stop() {
+    return new Promise(resolve => {
+      if (!this.#server) return resolve();
+      this.#server.close(() => resolve());
+    });
+  }
+
+  get port() {
+    return this.#server?.address()?.port;
+  }
+
+  get startedAt() {
+    return this.#startedAt;
+  }
+
+  #projMeta() {
+    if (!this.#projDb) return { exists: false };
+    try {
+      this.#metaStatement ??= this.#projDb.prepare('SELECT key, value FROM _meta');
+      const rows = this.#metaStatement.all();
+      const m = Object.fromEntries(rows.map(r => [r.key, r.value]));
+      return {
+        exists: true,
+        fingerprint: m.jsonl_fingerprint || null,
+        builtAt: m.built_at || null,
+        recordsImported: Number(m.records_imported) || 0,
+        errorCount: Number(m.error_count) || 0,
+      };
+    } catch {
+      return { exists: false };
+    }
+  }
+
+  #parseCookies(req) {
+    const header = req.headers.cookie;
+    if (!header) return {};
+    if (header.length > MAX_COOKIE_LENGTH) return {};
+    const cookies = {};
+    let count = 0;
+    for (const pair of header.split(';')) {
+      const trimmed = pair.trim();
+      if (!trimmed) continue;
+      count++;
+      if (count > MAX_COOKIE_COUNT) return {};
+      const sep = trimmed.indexOf('=');
+      if (sep <= 0) continue;
+      const name = trimmed.slice(0, sep).trim();
+      const value = trimmed.slice(sep + 1).trim();
+      if (name && value) {
+        // Undecodable cookie values skip the pair (matching the `sep <= 0`
+        // discipline) — one malformed cookie must not fail the whole request.
+        // Route-path decoding is the strict 400 path (#94).
+        try {
+          cookies[name] = decodeURIComponent(value);
+        } catch {
+          continue;
+        }
+      }
+    }
+    return cookies;
+  }
+
+  #checkCSRF(req) {
+    if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') {
+      return;
+    }
+    const origin = req.headers.origin;
+    if (!origin) return;
+    if (!this.#server) return;
+    try {
+      const address = this.#server.address();
+      if (!address || typeof address === 'string') return;
+      const originUrl = new URL(origin);
+      const expectedPort = String(address.port);
+      if (originUrl.hostname !== '127.0.0.1' && originUrl.hostname !== 'localhost' &&
+          originUrl.hostname !== address.address) {
+        throw new StatusError(403, 'CSRF_REJECTED', 'Cross-origin request rejected');
+      }
+      const originPort = originUrl.port || (req.socket?.encrypted ? '443' : '80');
+      if (originPort !== expectedPort) {
+        throw new StatusError(403, 'CSRF_REJECTED', 'Cross-origin request rejected');
+      }
+    } catch (err) {
+      if (err instanceof StatusError) throw err;
+    }
+  }
+
+  async #handle(req, res) {
+    const requestId = randomUUID();
+    const startTime = this.#clock();
+
+    // The projection metadata (`_meta` read) is identical for every response
+    // this request produces, so it is computed at most once per request and
+    // only when something actually needs it (JSON handlers and payloads do;
+    // static-file fallbacks never touch it).
+    let freshnessMemo;
+    const freshness = () => freshnessMemo ?? (freshnessMemo = this.#projMeta());
+
+    try {
+      this.#checkCSRF(req);
+
+      const url = requestUrl(req);
+      const pathname = url.pathname.replace(/\/+$/, '') || '/';
+      const queryObj = Object.fromEntries(url.searchParams);
+
+      const allowed = new Set(
+        this.#routes.filter(r => r.re.test(pathname)).map(r => r.method)
+      );
+      if (allowed.size > 0 && !allowed.has(req.method)) {
+        return this.#respond(res, 405, {
+          error: { code: 'METHOD_NOT_ALLOWED', message: `${req.method} not allowed for ${pathname}` }
+        }, requestId, null, req.headers['accept-encoding'], freshness);
+      }
+
+      let matched = null;
+      for (const route of this.#routes) {
+        if (route.method !== req.method) continue;
+        const m = route.re.exec(pathname);
+        if (m) {
+          const params = {};
+          route.names.forEach((name, i) => { params[name] = decodeComponent(m[i + 1], `path parameter "${name}"`); });
+          matched = { handler: route.handler, params };
+          break;
+        }
+      }
+
+      if (!matched) {
+        if (this.#fallback) {
+          return this.#fallback(req, res, pathname, requestId);
+        }
+        return this.#respond(res, 404, {
+          error: { code: 'NOT_FOUND', message: `${pathname} not found` }
+        }, requestId, null, req.headers['accept-encoding'], freshness);
+      }
+
+      let body = null;
+      if (req.method === 'POST' || req.method === 'PUT' || req.method === 'PATCH') {
+        body = await this.#parseBody(req);
+      }
+
+      const cookies = this.#parseCookies(req);
+
+      let cookieHeaderSet = null;
+      const ctx = {
+        params: matched.params,
+        query: queryObj,
+        body,
+        requestId,
+        projection: this.#projDb,
+        appDb: this.#appDb,
+        auth: this.#auth,
+        clock: this.#clock,
+        freshness: freshness(),
+        cookies,
+        headers: req.headers,
+        req,
+        setCookie(name, value) {
+          cookieHeaderSet = value;
+        },
+      };
+
+      if (cookies.sid && !/^[a-f0-9]{64}$/i.test(cookies.sid)) {
+        delete cookies.sid;
+      }
+
+      const result = await matched.handler(ctx);
+      if (result !== undefined) {
+        this.#respond(res, 200, result, requestId, cookieHeaderSet, req.headers['accept-encoding'], freshness);
+      } else if (cookieHeaderSet) {
+        this.#finalizeResponse(res, 200, requestId, cookieHeaderSet, freshness);
+      }
+    } catch (err) {
+      if (err instanceof StatusError) {
+        const errBody = {
+          error: { code: err.code, message: err.message }
+        };
+        if (err.retryAfter) {
+          errBody.retryAfter = err.retryAfter;
+        }
+        this.#respond(res, err.status, errBody, requestId, null, req.headers['accept-encoding'], freshness);
+      } else {
+        this.#log.error('Unhandled error:', err);
+        this.#respond(res, 500, {
+          error: { code: 'INTERNAL_ERROR', message: 'Internal server error' }
+        }, requestId, null, req.headers['accept-encoding'], freshness);
+      }
+    }
+
+    const elapsed = this.#clock() - startTime;
+    this.#log.info(`${req.method} ${req.url} ${res.statusCode} ${elapsed}ms`);
+  }
+
+  // `freshness` is the per-request memoized #projMeta thunk from #handle so a
+  // request that touches projection metadata pays for the `_meta` read once,
+  // no matter how many payload snapshots it needs.
+  #respond(res, status, body, requestId, cookieHeader, acceptEncoding, freshness) {
+    if (body instanceof CachedResponse) {
+      return this.#respondCached(res, status, body, requestId, cookieHeader, acceptEncoding, freshness);
+    }
+    return this.#respondPlain(res, status, body, requestId, cookieHeader, acceptEncoding, freshness);
+  }
+
+  // Hardening + traceability headers shared by every JSON response path
+  // (#respondPlain, #respondCached, #finalizeResponse) — one source so the
+  // set cannot drift per path again (#90).
+  #jsonHeaders(requestId) {
+    return {
+      'content-type': 'application/json',
+      'x-content-type-options': 'nosniff',
+      'x-request-id': requestId,
+      'x-frame-options': 'SAMEORIGIN',
+      'referrer-policy': 'no-referrer',
+      // Responses are compressible, so caches must key on encoding choice.
+      vary: 'Accept-Encoding',
+    };
+  }
+
+  // `_freshness` envelope for the plain and finalize JSON paths (#respondCached
+  // serializes its own frozen copy for byte reuse). `freshness` is #handle's
+  // per-request memoized thunk, already invoked when ctx was built, so reading
+  // it on the finalize path costs no extra _meta query (MUST-21a: every API
+  // response includes _freshness, #90).
+  #freshnessEnvelope(freshness) {
+    const meta = freshness ? freshness() : this.#projMeta();
+    return {
+      exists: meta.exists,
+      fingerprint: meta.fingerprint,
+      builtAt: meta.builtAt,
+      recordsImported: meta.recordsImported,
+    };
+  }
+
+  #respondPlain(res, status, body, requestId, cookieHeader, acceptEncoding, freshness) {
+    const payload = { _requestId: requestId };
+    payload._freshness = this.#freshnessEnvelope(freshness);
+
+    const headers = this.#jsonHeaders(requestId);
+    if (cookieHeader) headers['set-cookie'] = cookieHeader;
+
+    if (body && typeof body === 'object' && body.constructor === Object && body.retryAfter) {
+      headers['retry-after'] = String(body.retryAfter);
+      delete body.retryAfter;
+    }
+
+    let json;
+    if (Array.isArray(body)) {
+      json = JSON.stringify(body);
+    } else {
+      if (body && typeof body === 'object') {
+        Object.assign(payload, body);
+      }
+      json = JSON.stringify(payload);
+    }
+
+    let out = Buffer.from(json);
+    const accepted = parseAcceptEncoding(acceptEncoding);
+    if (out.length >= MIN_COMPRESS_BYTES && (accepted.br > 0 || accepted.gzip > 0)) {
+      try {
+        if (accepted.br > 0) {
+          out = brotliCompressSync(out, BROTLI_DYNAMIC);
+          headers['content-encoding'] = 'br';
+        } else {
+          out = gzipSync(out);
+          headers['content-encoding'] = 'gzip';
+        }
+      } catch (err) {
+        this.#log.error('[server] compression failed:', err.message);
+      }
+    }
+
+    headers['content-length'] = out.length;
+    res.writeHead(status, headers);
+    res.end(out);
+  }
+
+  // Serves a CachedResponse by reusing the encoded bytes stored for its token:
+  // the response splits into a tiny per-request prefix (fresh `_requestId`) and
+  // a cached tail (frozen `_freshness` + payload, serialized once). The
+  // decompressed JSON is byte-identical to the plain path on every request.
+  //
+  // Encoded reuse per client encoding:
+  // - identity: string concat of prefix + tail (no compression at all);
+  // - gzip: multi-member stream — RFC 1952 members decode as one body, so a
+  //   freshly gzipped prefix concatenates with the cached gzipped tail;
+  // - br: brotli frames must NOT be concatenated (decoders disagree on
+  //   trailing frames), so br requests get a full q5 recompress of the
+  //   reused tail string — still skipping stringify and the _meta query.
+  #respondCached(res, status, cached, requestId, cookieHeader, acceptEncoding, freshness) {
+    const b = cached.body;
+    const cacheable = b && b.constructor === Object && !Array.isArray(b) &&
+      !('_requestId' in b) && !('_freshness' in b) && !('retryAfter' in b) &&
+      Number.isFinite(cached.maxAgeMs) && cached.maxAgeMs > 0;
+    if (!cacheable) {
+      return this.#respondPlain(res, status, b, requestId, cookieHeader, acceptEncoding, freshness);
+    }
+
+    const headers = this.#jsonHeaders(requestId);
+    if (cookieHeader) headers['set-cookie'] = cookieHeader;
+
+    const now = this.#clock();
+    let entry = this.#bodyCache.get(cached.token);
+    if (entry && now - entry.createdAt > cached.maxAgeMs) {
+      this.#bodyCache.delete(cached.token);
+      entry = undefined;
+    }
+    if (!entry) {
+      const meta = freshness ? freshness() : this.#projMeta();
+      const freshnessJson = JSON.stringify({
+        exists: meta.exists,
+        fingerprint: meta.fingerprint,
+        builtAt: meta.builtAt,
+        recordsImported: meta.recordsImported,
+      });
+      const bodyJson = JSON.stringify(b);
+      // Everything after the per-request `_requestId` value, including the
+      // closing brace: `,"_freshness":...,"payload":...}`.
+      const tail = ',"_freshness":' + freshnessJson + ',' + bodyJson.slice(1);
+      entry = {
+        createdAt: now,
+        // Uncompressed size the plain path would have produced; drives the
+        // MIN_COMPRESS_BYTES decision. UUID v4 request IDs are always 36 chars.
+        plainSize: REQUEST_ID_PREFIX_TEMPLATE.length + tail.length,
+        tail,
+        gzipTail: undefined,
+      };
+      // Past the cap the OLDEST entry evicts, never clear-all (#101): a
+      // token rotation must not wipe every fresh body. Expiry stays
+      // per-token on read, so no write-time prune is needed.
+      this.#bodyCache.set(cached.token, entry);
+      while (this.#bodyCache.size > MAX_CACHED_BODIES) {
+        let oldestToken = null;
+        let oldestAt = Infinity;
+        for (const [token, hit] of this.#bodyCache) {
+          if (hit.createdAt < oldestAt) {
+            oldestAt = hit.createdAt;
+            oldestToken = token;
+          }
+        }
+        this.#bodyCache.delete(oldestToken);
+      }
+    }
+
+    const prefix = REQUEST_ID_PREFIX_TEMPLATE.slice(0, -37) + requestId + '"';
+    let out;
+    let encoding;
+    const accepted = parseAcceptEncoding(acceptEncoding);
+    if (entry.plainSize >= MIN_COMPRESS_BYTES && (accepted.br > 0 || accepted.gzip > 0)) {
+      try {
+        if (accepted.br > 0) {
+          out = brotliCompressSync(Buffer.from(prefix + entry.tail), BROTLI_DYNAMIC);
+          encoding = 'br';
+        } else {
+          if (!entry.gzipTail) entry.gzipTail = gzipSync(Buffer.from(entry.tail));
+          out = Buffer.concat([gzipSync(Buffer.from(prefix)), entry.gzipTail]);
+          encoding = 'gzip';
+        }
+      } catch (err) {
+        this.#log.error('[server] compression failed:', err.message);
+      }
+    }
+    if (!out) {
+      out = Buffer.from(prefix + entry.tail);
+      encoding = undefined;
+    }
+    if (encoding) headers['content-encoding'] = encoding;
+
+    headers['content-length'] = out.length;
+    res.writeHead(status, headers);
+    res.end(out);
+  }
+
+  // Ack for a handler that set a cookie and returned no body. Same header
+  // set and `_freshness` envelope as every other JSON response (MUST-21a);
+  // the memoized thunk keeps that free of an extra _meta query (#90).
+  #finalizeResponse(res, status, requestId, cookieHeader, freshness) {
+    const headers = this.#jsonHeaders(requestId);
+    if (cookieHeader) headers['set-cookie'] = cookieHeader;
+    res.writeHead(status, headers);
+    res.end(JSON.stringify({
+      _requestId: requestId,
+      _freshness: this.#freshnessEnvelope(freshness),
+    }));
+  }
+
+  #parseBody(req) {
+    return new Promise((resolve, reject) => {
+      const chunks = [];
+      let size = 0;
+      req.on('data', chunk => {
+        size += chunk.length;
+        if (size > MAX_BODY) {
+          reject(new StatusError(413, 'PAYLOAD_TOO_LARGE', 'Request body exceeds 64KB limit'));
+          req.resume();
+          return;
+        }
+        chunks.push(chunk);
+      });
+      req.on('end', () => {
+        if (chunks.length === 0) return resolve(null);
+        try {
+          resolve(JSON.parse(Buffer.concat(chunks).toString('utf8')));
+        } catch {
+          reject(new StatusError(400, 'INVALID_JSON', 'Request body must be valid JSON'));
+        }
+      });
+      req.on('error', reject);
+    });
+  }
+}
+[0m$ [0mgit show 1b91fc3~1:src/server/server.js
+import { createServer } from 'node:http';
+import { randomUUID } from 'node:crypto';
+import { gzipSync, brotliCompressSync, constants as zlibConstants } from 'node:zlib';
+
+const MAX_BODY = 65536;
+const MAX_COOKIE_LENGTH = 4096;
+const MAX_COOKIE_COUNT = 20;
+// JSON responses below this size go out uncompressed: the CPU cost of gzipping
+// outweighs the wire savings once headers are counted.
+const MIN_COMPRESS_BYTES = 1024;
+
+// Dynamic API bodies are brotli-compressed at an explicit quality (measured on
+// real payloads: q5 is smaller AND faster than gzip level 6 at ~60KB, ~1.2x
+// gzip CPU at ~14KB, for 5-11% fewer bytes). Quality 11, the static-file
+// default, costs ~20ms on the same body — far too slow per request.
+const BROTLI_DYNAMIC = { params: { [zlibConstants.BROTLI_PARAM_QUALITY]: 5 } };
+
+// Bound on the Server-side encoded-response cache (see CachedResponse): past
+// the cap, the oldest entry evicts — the same evict-oldest bound the deals
+// universe cache uses (#57). Clear-all here collapsed the cache to a single
+// slot under token rotation (#101). Entries hold serialized strings + one
+// compressed tail each, so 32 keeps worst-case memory at a few MB.
+const MAX_CACHED_BODIES = 32;
+
+// `{"_requestId":"<36-char uuid>"` — the per-request head of every cached
+// response body.
+const REQUEST_ID_PREFIX_TEMPLATE = '{"_requestId":"' + '0'.repeat(36) + '"';
+
+// Parses an Accept-Encoding header into { encoding: q } for the encodings this
+// server can produce (q=0 means "not accepted"). Single source of truth shared
+// with static serving in src/app/server.js.
+export function parseAcceptEncoding(header) {
+  const out = { gzip: 0, br: 0 };
+  if (!header) return out;
+  for (const part of String(header).split(',')) {
+    const pieces = part.trim().split(';');
+    const token = pieces[0].trim().toLowerCase();
+    if (!(token in out)) continue;
+    let q = 1;
+    for (const param of pieces.slice(1)) {
+      const p = param.trim();
+      if (p.startsWith('q=')) {
+        q = Number.parseFloat(p.slice(2));
+        if (!Number.isFinite(q)) q = 0;
+      }
+    }
+    out[token] = q;
+  }
+  return out;
+}
+
+export class StatusError extends Error {
+  constructor(status, code, message) {
+    super(message);
+    this.name = 'StatusError';
+    this.status = status;
+    this.code = code;
+  }
+}
+
+// Client-supplied strings (route params, cookie values) can carry invalid
+// percent-escapes (`%zz`); decodeURIComponent would throw a raw URIError that
+// the request loop would map to 500. Reject the request as 400 instead.
+function decodeComponent(value, what) {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    throw new StatusError(400, 'BAD_REQUEST', `Malformed percent-encoding in ${what}`);
+  }
+}
+
+// Marks a handler result as byte-stable for a window of time so the transport
+// layer can reuse the serialized JSON and compressed bytes across requests
+// instead of re-running JSON.stringify + compression per response. Handlers
+// stay encoding-agnostic: they declare payload identity, the Server owns how
+// that becomes bytes.
+//
+// - token: identity of the payload content. It MUST change whenever the body
+//   would change (e.g. include the projection dbSignature and the computation
+//   generation) and MUST be unique per payload variant (per query shape, per
+//   user tiering, ...): the Server trusts it and serves the cached bytes.
+// - maxAgeMs: how long the encoded bytes may be reused; the freshness snapshot
+//   embedded in the response is frozen for the same window, which is safe
+//   because the projection only changes when the token changes (dbSignature).
+// - body: the plain response object. Keys `_requestId` / `_freshness` /
+//   `retryAfter` are reserved for the transport; bodies containing them (or
+//   non-plain-object bodies) fall back to the uncached path, which serializes
+//   exactly as before.
+export class CachedResponse {
+  constructor({ token, body, maxAgeMs = 0 }) {
+    this.token = String(token);
+    this.body = body;
+    this.maxAgeMs = Number(maxAgeMs);
+  }
+}
+
+export class Server {
+  #server = null;
+  #projDb = null;
+  #appDb = null;
+  #auth = null;
+  #log;
+  #clock;
+  #startedAt = 0;
+  #routes = [];
+  #fallback = null;
+  // token -> { createdAt, tail, gzipTail, plainSize } for CachedResponse
+  // bodies (see #respondCached).
+  #bodyCache = new Map();
+  // The _meta read runs at most once per JSON response; one prepared
+  // statement for the process instead of a re-prepare per request (the
+  // projection connection is read-only and its schema never changes).
+  #metaStatement = null;
+
+  constructor({ projDb, appDb, auth, logger = console, clock = Date.now } = {}) {
+    this.#projDb = projDb;
+    this.#appDb = appDb;
+    this.#auth = auth;
+    this.#log = logger;
+    this.#clock = clock;
+  }
+
+  get(path, handler) { return this.#route('GET', path, handler); }
+  post(path, handler) { return this.#route('POST', path, handler); }
+  put(path, handler) { return this.#route('PUT', path, handler); }
+  delete(path, handler) { return this.#route('DELETE', path, handler); }
+  patch(path, handler) { return this.#route('PATCH', path, handler); }
+
+  setFallback(handler) {
+    this.#fallback = handler;
+    return this;
+  }
+
+  #route(method, path, handler) {
+    const names = [];
+    const re = new RegExp(
+      '^' + path.replace(/:([a-zA-Z_]+)/g, (_, n) => { names.push(n); return '([^/]+)'; }) + '$'
+    );
+    this.#routes.push({ method, re, names, handler });
+    return this;
+  }
+
+  start(port = 0) {
+    return new Promise(resolve => {
+      this.#startedAt = this.#clock();
+      this.#server = createServer((req, res) => this.#handle(req, res));
+      this.#server.listen(port, () => resolve(this.#server.address().port));
+    });
+  }
+
+  stop() {
+    return new Promise(resolve => {
+      if (!this.#server) return resolve();
+      this.#server.close(() => resolve());
+    });
+  }
+
+  get port() {
+    return this.#server?.address()?.port;
+  }
+
+  get startedAt() {
+    return this.#startedAt;
+  }
+
+  #projMeta() {
+    if (!this.#projDb) return { exists: false };
+    try {
+      this.#metaStatement ??= this.#projDb.prepare('SELECT key, value FROM _meta');
+      const rows = this.#metaStatement.all();
+      const m = Object.fromEntries(rows.map(r => [r.key, r.value]));
+      return {
+        exists: true,
+        fingerprint: m.jsonl_fingerprint || null,
+        builtAt: m.built_at || null,
+        recordsImported: Number(m.records_imported) || 0,
+        errorCount: Number(m.error_count) || 0,
+      };
+    } catch {
+      return { exists: false };
+    }
+  }
+
+  #parseCookies(req) {
+    const header = req.headers.cookie;
+    if (!header) return {};
+    if (header.length > MAX_COOKIE_LENGTH) return {};
+    const cookies = {};
+    let count = 0;
+    for (const pair of header.split(';')) {
+      const trimmed = pair.trim();
+      if (!trimmed) continue;
+      count++;
+      if (count > MAX_COOKIE_COUNT) return {};
+      const sep = trimmed.indexOf('=');
+      if (sep <= 0) continue;
+      const name = trimmed.slice(0, sep).trim();
+      const value = trimmed.slice(sep + 1).trim();
+      if (name && value) {
+        // Undecodable cookie values skip the pair (matching the `sep <= 0`
+        // discipline) — one malformed cookie must not fail the whole request.
+        // Route-path decoding is the strict 400 path (#94).
+        try {
+          cookies[name] = decodeURIComponent(value);
+        } catch {
+          continue;
+        }
+      }
+    }
+    return cookies;
+  }
+
+  #checkCSRF(req) {
+    if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') {
+      return;
+    }
+    const origin = req.headers.origin;
+    if (!origin) return;
+    if (!this.#server) return;
+    try {
+      const address = this.#server.address();
+      if (!address || typeof address === 'string') return;
+      const originUrl = new URL(origin);
+      const expectedPort = String(address.port);
+      if (originUrl.hostname !== '127.0.0.1' && originUrl.hostname !== 'localhost' &&
+          originUrl.hostname !== address.address) {
+        throw new StatusError(403, 'CSRF_REJECTED', 'Cross-origin request rejected');
+      }
+      const originPort = originUrl.port || (req.socket?.encrypted ? '443' : '80');
+      if (originPort !== expectedPort) {
+        throw new StatusError(403, 'CSRF_REJECTED', 'Cross-origin request rejected');
+      }
+    } catch (err) {
+      if (err instanceof StatusError) throw err;
+    }
+  }
+
+  async #handle(req, res) {
+    const requestId = randomUUID();
+    const startTime = this.#clock();
+
+    // The projection metadata (`_meta` read) is identical for every response
+    // this request produces, so it is computed at most once per request and
+    // only when something actually needs it (JSON handlers and payloads do;
+    // static-file fallbacks never touch it).
+    let freshnessMemo;
+    const freshness = () => freshnessMemo ?? (freshnessMemo = this.#projMeta());
+
+    try {
+      this.#checkCSRF(req);
+
+      const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+      const pathname = url.pathname.replace(/\/+$/, '') || '/';
+      const queryObj = Object.fromEntries(url.searchParams);
+
+      const allowed = new Set(
+        this.#routes.filter(r => r.re.test(pathname)).map(r => r.method)
+      );
+      if (allowed.size > 0 && !allowed.has(req.method)) {
+        return this.#respond(res, 405, {
+          error: { code: 'METHOD_NOT_ALLOWED', message: `${req.method} not allowed for ${pathname}` }
+        }, requestId, null, req.headers['accept-encoding'], freshness);
+      }
+
+      let matched = null;
+      for (const route of this.#routes) {
+        if (route.method !== req.method) continue;
+        const m = route.re.exec(pathname);
+        if (m) {
+          const params = {};
+          route.names.forEach((name, i) => { params[name] = decodeComponent(m[i + 1], `path parameter "${name}"`); });
+          matched = { handler: route.handler, params };
+          break;
+        }
+      }
+
+      if (!matched) {
+        if (this.#fallback) {
+          return this.#fallback(req, res, pathname, requestId);
+        }
+        return this.#respond(res, 404, {
+          error: { code: 'NOT_FOUND', message: `${pathname} not found` }
+        }, requestId, null, req.headers['accept-encoding'], freshness);
+      }
+
+      let body = null;
+      if (req.method === 'POST' || req.method === 'PUT' || req.method === 'PATCH') {
+        body = await this.#parseBody(req);
+      }
+
+      const cookies = this.#parseCookies(req);
+
+      let cookieHeaderSet = null;
+      const ctx = {
+        params: matched.params,
+        query: queryObj,
+        body,
+        requestId,
+        projection: this.#projDb,
+        appDb: this.#appDb,
+        auth: this.#auth,
+        clock: this.#clock,
+        freshness: freshness(),
+        cookies,
+        headers: req.headers,
+        req,
+        setCookie(name, value) {
+          cookieHeaderSet = value;
+        },
+      };
+
+      if (cookies.sid && !/^[a-f0-9]{64}$/i.test(cookies.sid)) {
+        delete cookies.sid;
+      }
+
+      const result = await matched.handler(ctx);
+      if (result !== undefined) {
+        this.#respond(res, 200, result, requestId, cookieHeaderSet, req.headers['accept-encoding'], freshness);
+      } else if (cookieHeaderSet) {
+        this.#finalizeResponse(res, 200, requestId, cookieHeaderSet, freshness);
+      }
+    } catch (err) {
+      if (err instanceof StatusError) {
+        const errBody = {
+          error: { code: err.code, message: err.message }
+        };
+        if (err.retryAfter) {
+          errBody.retryAfter = err.retryAfter;
+        }
+        this.#respond(res, err.status, errBody, requestId, null, req.headers['accept-encoding'], freshness);
+      } else {
+        this.#log.error('Unhandled error:', err);
+        this.#respond(res, 500, {
+          error: { code: 'INTERNAL_ERROR', message: 'Internal server error' }
+        }, requestId, null, req.headers['accept-encoding'], freshness);
+      }
+    }
+
+    const elapsed = this.#clock() - startTime;
+    this.#log.info(`${req.method} ${req.url} ${res.statusCode} ${elapsed}ms`);
+  }
+
+  // `freshness` is the per-request memoized #projMeta thunk from #handle so a
+  // request that touches projection metadata pays for the `_meta` read once,
+  // no matter how many payload snapshots it needs.
+  #respond(res, status, body, requestId, cookieHeader, acceptEncoding, freshness) {
+    if (body instanceof CachedResponse) {
+      return this.#respondCached(res, status, body, requestId, cookieHeader, acceptEncoding, freshness);
+    }
+    return this.#respondPlain(res, status, body, requestId, cookieHeader, acceptEncoding, freshness);
+  }
+
+  // Hardening + traceability headers shared by every JSON response path
+  // (#respondPlain, #respondCached, #finalizeResponse) — one source so the
+  // set cannot drift per path again (#90).
+  #jsonHeaders(requestId) {
+    return {
+      'content-type': 'application/json',
+      'x-content-type-options': 'nosniff',
+      'x-request-id': requestId,
+      'x-frame-options': 'SAMEORIGIN',
+      'referrer-policy': 'no-referrer',
+      // Responses are compressible, so caches must key on encoding choice.
+      vary: 'Accept-Encoding',
+    };
+  }
+
+  // `_freshness` envelope for the plain and finalize JSON paths (#respondCached
+  // serializes its own frozen copy for byte reuse). `freshness` is #handle's
+  // per-request memoized thunk, already invoked when ctx was built, so reading
+  // it on the finalize path costs no extra _meta query (MUST-21a: every API
+  // response includes _freshness, #90).
+  #freshnessEnvelope(freshness) {
+    const meta = freshness ? freshness() : this.#projMeta();
+    return {
+      exists: meta.exists,
+      fingerprint: meta.fingerprint,
+      builtAt: meta.builtAt,
+      recordsImported: meta.recordsImported,
+    };
+  }
+
+  #respondPlain(res, status, body, requestId, cookieHeader, acceptEncoding, freshness) {
+    const payload = { _requestId: requestId };
+    payload._freshness = this.#freshnessEnvelope(freshness);
+
+    const headers = this.#jsonHeaders(requestId);
+    if (cookieHeader) headers['set-cookie'] = cookieHeader;
+
+    if (body && typeof body === 'object' && body.constructor === Object && body.retryAfter) {
+      headers['retry-after'] = String(body.retryAfter);
+      delete body.retryAfter;
+    }
+
+    let json;
+    if (Array.isArray(body)) {
+      json = JSON.stringify(body);
+    } else {
+      if (body && typeof body === 'object') {
+        Object.assign(payload, body);
+      }
+      json = JSON.stringify(payload);
+    }
+
+    let out = Buffer.from(json);
+    const accepted = parseAcceptEncoding(acceptEncoding);
+    if (out.length >= MIN_COMPRESS_BYTES && (accepted.br > 0 || accepted.gzip > 0)) {
+      try {
+        if (accepted.br > 0) {
+          out = brotliCompressSync(out, BROTLI_DYNAMIC);
+          headers['content-encoding'] = 'br';
+        } else {
+          out = gzipSync(out);
+          headers['content-encoding'] = 'gzip';
+        }
+      } catch (err) {
+        this.#log.error('[server] compression failed:', err.message);
+      }
+    }
+
+    headers['content-length'] = out.length;
+    res.writeHead(status, headers);
+    res.end(out);
+  }
+
+  // Serves a CachedResponse by reusing the encoded bytes stored for its token:
+  // the response splits into a tiny per-request prefix (fresh `_requestId`) and
+  // a cached tail (frozen `_freshness` + payload, serialized once). The
+  // decompressed JSON is byte-identical to the plain path on every request.
+  //
+  // Encoded reuse per client encoding:
+  // - identity: string concat of prefix + tail (no compression at all);
+  // - gzip: multi-member stream — RFC 1952 members decode as one body, so a
+  //   freshly gzipped prefix concatenates with the cached gzipped tail;
+  // - br: brotli frames must NOT be concatenated (decoders disagree on
+  //   trailing frames), so br requests get a full q5 recompress of the
+  //   reused tail string — still skipping stringify and the _meta query.
+  #respondCached(res, status, cached, requestId, cookieHeader, acceptEncoding, freshness) {
+    const b = cached.body;
+    const cacheable = b && b.constructor === Object && !Array.isArray(b) &&
+      !('_requestId' in b) && !('_freshness' in b) && !('retryAfter' in b) &&
+      Number.isFinite(cached.maxAgeMs) && cached.maxAgeMs > 0;
+    if (!cacheable) {
+      return this.#respondPlain(res, status, b, requestId, cookieHeader, acceptEncoding, freshness);
+    }
+
+    const headers = this.#jsonHeaders(requestId);
+    if (cookieHeader) headers['set-cookie'] = cookieHeader;
+
+    const now = this.#clock();
+    let entry = this.#bodyCache.get(cached.token);
+    if (entry && now - entry.createdAt > cached.maxAgeMs) {
+      this.#bodyCache.delete(cached.token);
+      entry = undefined;
+    }
+    if (!entry) {
+      const meta = freshness ? freshness() : this.#projMeta();
+      const freshnessJson = JSON.stringify({
+        exists: meta.exists,
+        fingerprint: meta.fingerprint,
+        builtAt: meta.builtAt,
+        recordsImported: meta.recordsImported,
+      });
+      const bodyJson = JSON.stringify(b);
+      // Everything after the per-request `_requestId` value, including the
+      // closing brace: `,"_freshness":...,"payload":...}`.
+      const tail = ',"_freshness":' + freshnessJson + ',' + bodyJson.slice(1);
+      entry = {
+        createdAt: now,
+        // Uncompressed size the plain path would have produced; drives the
+        // MIN_COMPRESS_BYTES decision. UUID v4 request IDs are always 36 chars.
+        plainSize: REQUEST_ID_PREFIX_TEMPLATE.length + tail.length,
+        tail,
+        gzipTail: undefined,
+      };
+      // Past the cap the OLDEST entry evicts, never clear-all (#101): a
+      // token rotation must not wipe every fresh body. Expiry stays
+      // per-token on read, so no write-time prune is needed.
+      this.#bodyCache.set(cached.token, entry);
+      while (this.#bodyCache.size > MAX_CACHED_BODIES) {
+        let oldestToken = null;
+        let oldestAt = Infinity;
+        for (const [token, hit] of this.#bodyCache) {
+          if (hit.createdAt < oldestAt) {
+            oldestAt = hit.createdAt;
+            oldestToken = token;
+          }
+        }
+        this.#bodyCache.delete(oldestToken);
+      }
+    }
+
+    const prefix = REQUEST_ID_PREFIX_TEMPLATE.slice(0, -37) + requestId + '"';
+    let out;
+    let encoding;
+    const accepted = parseAcceptEncoding(acceptEncoding);
+    if (entry.plainSize >= MIN_COMPRESS_BYTES && (accepted.br > 0 || accepted.gzip > 0)) {
+      try {
+        if (accepted.br > 0) {
+          out = brotliCompressSync(Buffer.from(prefix + entry.tail), BROTLI_DYNAMIC);
+          encoding = 'br';
+        } else {
+          if (!entry.gzipTail) entry.gzipTail = gzipSync(Buffer.from(entry.tail));
+          out = Buffer.concat([gzipSync(Buffer.from(prefix)), entry.gzipTail]);
+          encoding = 'gzip';
+        }
+      } catch (err) {
+        this.#log.error('[server] compression failed:', err.message);
+      }
+    }
+    if (!out) {
+      out = Buffer.from(prefix + entry.tail);
+      encoding = undefined;
+    }
+    if (encoding) headers['content-encoding'] = encoding;
+
+    headers['content-length'] = out.length;
+    res.writeHead(status, headers);
+    res.end(out);
+  }
+
+  // Ack for a handler that set a cookie and returned no body. Same header
+  // set and `_freshness` envelope as every other JSON response (MUST-21a);
+  // the memoized thunk keeps that free of an extra _meta query (#90).
+  #finalizeResponse(res, status, requestId, cookieHeader, freshness) {
+    const headers = this.#jsonHeaders(requestId);
+    if (cookieHeader) headers['set-cookie'] = cookieHeader;
+    res.writeHead(status, headers);
+    res.end(JSON.stringify({
+      _requestId: requestId,
+      _freshness: this.#freshnessEnvelope(freshness),
+    }));
+  }
+
+  #parseBody(req) {
+    return new Promise((resolve, reject) => {
+      const chunks = [];
+      let size = 0;
+      req.on('data', chunk => {
+        size += chunk.length;
+        if (size > MAX_BODY) {
+          reject(new StatusError(413, 'PAYLOAD_TOO_LARGE', 'Request body exceeds 64KB limit'));
+          req.resume();
+          return;
+        }
+        chunks.push(chunk);
+      });
+      req.on('end', () => {
+        if (chunks.length === 0) return resolve(null);
+        try {
+          resolve(JSON.parse(Buffer.concat(chunks).toString('utf8')));
+        } catch {
+          reject(new StatusError(400, 'INVALID_JSON', 'Request body must be valid JSON'));
+        }
+      });
+      req.on('error', reject);
+    });
+  }
+}
+> openrouter-deepseek-v4.1-flash · deepseek/deepseek-v4.1-flash
+[0m$ [0mgit show 1b91fc3:src/app/server.js | sed -n '140,230p'
+etag: entry.etag,
+      'cache-control': ext === '.html' ? 'no-cache' : assetCacheControl,
+    };
+
+    if (entry.compressible) {
+      headers.vary = 'Accept-Encoding';
+      const accepted = parseAcceptEncoding(req.headers['accept-encoding']);
+      // Prefer brotli (measured ~3% smaller than gzip on this payload);
+      // both variants are cached so the cost is one-time per file version.
+      if (accepted.br > 0) {
+        const br = encodedVariant(entry, 'br');
+        if (br) { body = br; headers['content-encoding'] = 'br'; }
+      } else if (accepted.gzip > 0) {
+        const gz = encodedVariant(entry, 'gzip');
+        if (gz) { body = gz; headers['content-encoding'] = 'gzip'; }
+      }
+    }
+
+    if (process.env.ENABLE_HSTS === '1') {
+      headers['strict-transport-security'] = 'max-age=31536000; includeSubDomains';
+    }
+
+    headers['content-length'] = body.length;
+    res.writeHead(200, headers);
+    res.end(req.method === 'HEAD' ? undefined : body);
+    return true;
+  }
+
+  return (req, res, pathname, requestId) => {
+    try {
+      let url;
+      try {
+        url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+      } catch {
+        // The Host header is client-controlled; a malformed value must not
+        // reach the outer catch's 500 (#94 family).
+        res.writeHead(400, { 'content-type': 'text/plain' });
+        res.end('Bad request');
+        return;
+      }
+      let filePathname;
+      try {
+        filePathname = decodeURIComponent(url.pathname);
+      } catch {
+        // The router hands the fallback the RAW pathname (no route matched),
+        // so this is the only decode: a path like /%zz is a client error and
+        // must not reach the outer catch's 500 (#94).
+        res.writeHead(400, { 'content-type': 'text/plain' });
+        res.end('Bad request');
+        return;
+      }
+
+      if (filePathname === '/' || filePathname === '') {
+        filePathname = '/index.html';
+      }
+
+      if (filePathname.includes('..') || filePathname.includes('\0')) {
+        res.writeHead(403, { 'content-type': 'text/plain' });
+        res.end('Forbidden');
+        return;
+      }
+
+      const filePath = join(publicDir, filePathname);
+
+      if (!filePath.startsWith(publicDir + sep)) {
+        res.writeHead(403, { 'content-type': 'text/plain' });
+        res.end('Forbidden');
+        return;
+      }
+
+      const ext = extname(filePath).toLowerCase();
+      if (serveFile(req, res, filePath, ext)) return;
+
+      if (isNavigationRoute(filePathname)) {
+        const indexPath = join(publicDir, 'index.html');
+        if (serveFile(req, res, indexPath, '.html')) return;
+      }
+
+      res.writeHead(404, { 'content-type': 'text/plain' });
+      res.end('Not found');
+    } catch (err) {
+      logger.error('[static] Error:', err.message);
+      res.writeHead(500, { 'content-type': 'text/plain' });
+      res.end('Internal error');
+    }
+  };
+}
+
+function createAppServer() {
+  // Prefer the content-hashed build output (tools/build-assets.js -> npm run
+  // build:assets) when it has been generated; fall back to public/ for dev.
+[0m$ [0mgit show 1b91fc3:test/server/server-static.test.js
+import { describe, it, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, writeFileSync, mkdirSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { brotliDecompressSync, gunzipSync } from 'node:zlib';
+import { request as httpRequest } from 'node:http';
+import { createStaticFallback } from '../../src/app/server.js';
+import { Server } from '../../src/server/server.js';
+import { AppDatabase } from '../../src/sqlite/app-db.js';
+import { Auth } from '../../src/app/auth.js';
+
+async function fetchText(url, options = {}) {
+  const res = await fetch(url, options);
+  const text = await res.text();
+  return { status: res.status, headers: res.headers, body: text };
+}
+
+// Raw HTTP request: undici's fetch auto-decompresses gzip/br responses and
+// rewrites Accept-Encoding, which hides exactly what these tests assert.
+// Returns the untouched wire response.
+function rawRequest(port, path, { method = 'GET', headers = {} } = {}) {
+  return new Promise((resolve, reject) => {
+    const req = httpRequest({ host: '127.0.0.1', port, path, method, headers }, res => {
+      const chunks = [];
+      res.on('data', c => chunks.push(c));
+      res.on('end', () => resolve({
+        status: res.statusCode,
+        headers: res.headers,
+        body: Buffer.concat(chunks),
+      }));
+    });
+    req.on('error', reject);
+    req.end();
+  });
+}
+
+// Uses the REAL createStaticFallback from src/app/server.js so tests exercise
+// the same code the production server runs.
+function createTestStaticServer(publicDir) {
+  const tmp = mkdtempSync(join(tmpdir(), 'static-test-'));
+  const staticDir = publicDir || join(tmp, 'public');
+  if (!publicDir) {
+    mkdirSync(staticDir, { recursive: true });
+    writeFileSync(join(staticDir, 'index.html'), '<html><body>SPA</body></html>');
+    writeFileSync(join(staticDir, 'style.css'), 'body { color: red; }');
+    writeFileSync(join(staticDir, 'app.js'), 'console.log("hello");');
+    const subDir = join(staticDir, 'views');
+    mkdirSync(subDir);
+    writeFileSync(join(subDir, 'deals.js'), 'export function render() {}');
+  }
+
+  const dbDir = mkdtempSync(join(tmpdir(), 'static-db-'));
+  const appDbPath = join(dbDir, 'app.db');
+  const appDb = new AppDatabase(appDbPath);
+  const auth = new Auth(appDb, { clock: () => Date.now() });
+  const server = new Server({ appDb, auth });
+
+  server.setFallback(createStaticFallback(staticDir, console));
+
+  return {
+    server, tmp, staticDir,
+    appDb,
+    async close() {
+      await server.stop();
+      try { appDb.close(); } catch {}
+      try { rmSync(tmp, { recursive: true, force: true }); } catch {}
+      try { rmSync(dbDir, { recursive: true, force: true }); } catch {}
+    },
+  };
+}
+
+describe('static serving', () => {
+  it('serves index.html from /', async () => {
+    const srv = createTestStaticServer();
+    try {
+      const port = await srv.server.start(0);
+      const res = await fetchText(`http://127.0.0.1:${port}/`);
+      assert.equal(res.status, 200);
+      assert.ok(res.body.includes('SPA'));
+      assert.equal(res.headers.get('content-type'), 'text/html; charset=utf-8');
+    } finally {
+      await srv.close();
+    }
+  });
+
+  it('serves index.html from /index.html', async () => {
+    const srv = createTestStaticServer();
+    try {
+      const port = await srv.server.start(0);
+      const res = await fetchText(`http://127.0.0.1:${port}/index.html`);
+      assert.equal(res.status, 200);
+      assert.ok(res.body.includes('SPA'));
+    } finally {
+      await srv.close();
+    }
+  });
+
+  it('serves CSS with correct MIME type', async () => {
+    const srv = createTestStaticServer();
+    try {
+      const port = await srv.server.start(0);
+      const res = await fetchText(`http://127.0.0.1:${port}/style.css`);
+      assert.equal(res.status, 200);
+      assert.equal(res.headers.get('content-type'), 'text/css; charset=utf-8');
+    } finally {
+      await srv.close();
+    }
+  });
+
+  it('serves JS with correct MIME type', async () => {
+    const srv = createTestStaticServer();
+    try {
+      const port = await srv.server.start(0);
+      const res = await fetchText(`http://127.0.0.1:${port}/app.js`);
+      assert.equal(res.status, 200);
+      assert.equal(res.headers.get('content-type'), 'application/javascript; charset=utf-8');
+    } finally {
+      await srv.close();
+    }
+  });
+
+  it('serves HEAD request', async () => {
+    const srv = createTestStaticServer();
+    try {
+      const port = await srv.server.start(0);
+      const res = await fetch(`http://127.0.0.1:${port}/style.css`, { method: 'HEAD' });
+      assert.equal(res.status, 200);
+      assert.ok(res.headers.has('content-length'));
+    } finally {
+      await srv.close();
+    }
+  });
+
+  it('cache-control header for non-HTML assets', async () => {
+    const srv = createTestStaticServer();
+    try {
+      const port = await srv.server.start(0);
+      const res = await fetchText(`http://127.0.0.1:${port}/app.js`);
+      assert.equal(res.headers.get('cache-control'), 'public, max-age=3600');
+    } finally {
+      await srv.close();
+    }
+  });
+
+  it('cache-control header for HTML is no-cache', async () => {
+    const srv = createTestStaticServer();
+    try {
+      const port = await srv.server.start(0);
+      const res = await fetchText(`http://127.0.0.1:${port}/`);
+      assert.equal(res.headers.get('cache-control'), 'no-cache');
+    } finally {
+      await srv.close();
+    }
+  });
+
+  it('prevents directory traversal', async () => {
+    const srv = createTestStaticServer();
+    try {
+      const port = await srv.server.start(0);
+      const res = await fetchText(`http://127.0.0.1:${port}/safe/%2e%2e%2fpackage.json`);
+      assert.ok(res.status === 403 || res.status === 404, 'traversal should be blocked');
+    } finally {
+      await srv.close();
+    }
+  });
+
+  it('answers 400 for a path with malformed percent-encoding (#94)', async () => {
+    const srv = createTestStaticServer();
+    try {
+      const port = await srv.server.start(0);
+      // Raw request so the invalid escape reaches the server verbatim.
+      const res = await rawRequest(port, '/%zz');
+      assert.equal(res.status, 400);
+      assert.ok(res.body.includes('Bad request'));
+    } finally {
+      await srv.close();
+    }
+  });
+
+  it('answers 400 for a malformed Host header on the request loop (#94 family)', async () => {
+    const srv = createTestStaticServer();
+    try {
+      const port = await srv.server.start(0);
+      // Raw request so the malformed Host reaches the server verbatim.
+      const res = await rawRequest(port, '/style.css', { headers: { host: 'exa mple.com' } });
+      assert.equal(res.status, 400);
+      assert.ok(res.body.includes('BAD_REQUEST'));
+    } finally {
+      await srv.close();
+    }
+  });
+
+  it('static fallback answers 400 for a malformed Host header when driven directly (#94 family)', () => {
+    const fallback = createStaticFallback(join(tmpdir(), 'static-host-test-missing'), console);
+    let status = 0;
+    let body = '';
+    const res = {
+      writeHead: s => { status = s; },
+      end: b => { body = b; },
+    };
+    fallback({ method: 'GET', url: '/x', headers: { host: 'exa mple.com' } }, res, '/x', 'req-1');
+    assert.equal(status, 400);
+    assert.equal(body, 'Bad request');
+  });
+
+  it('returns 404 for missing asset (not SPA fallback)', async () => {
+    const srv = createTestStaticServer();
+    try {
+      const port = await srv.server.start(0);
+      const res = await fetchText(`http://127.0.0.1:${port}/missing.js`);
+      assert.equal(res.status, 404);
+    } finally {
+      await srv.close();
+    }
+  });
+
+  it('returns 404 for /api/ routes not registered', async () => {
+    const srv = createTestStaticServer();
+    try {
+      const port = await srv.server.start(0);
+      const res = await fetchText(`http://127.0.0.1:${port}/api/nonexistent`);
+      assert.equal(res.status, 404);
+    } finally {
+      await srv.close();
+    }
+  });
+
+  it('SPA fallback for /deals route', async () => {
+    const srv = createTestStaticServer();
+    try {
+      const port = await srv.server.start(0);
+      const res = await fetchText(`http://127.0.0.1:${port}/deals`);
+      assert.equal(res.status, 200);
+      assert.ok(res.body.includes('SPA'));
+    } finally {
+      await srv.close();
+    }
+  });
+
+  it('SPA fallback for /settings route', async () => {
+    const srv = createTestStaticServer();
+    try {
+      const port = await srv.server.start(0);
+      const res = await fetchText(`http://127.0.0.1:${port}/settings`);
+      assert.equal(res.status, 200);
+      assert.ok(res.body.includes('SPA'));
+    } finally {
+      await srv.close();
+    }
+  });
+
+  it('serves files from subdirectory', async () => {
+    const srv = createTestStaticServer();
+    try {
+      const port = await srv.server.start(0);
+      const res = await fetchText(`http://127.0.0.1:${port}/views/deals.js`);
+      assert.equal(res.status, 200);
+      assert.ok(res.body.includes('render'));
+    } finally {
+      await srv.close();
+    }
+  });
+
+  it('x-content-type-options nosniff on static files', async () => {
+    const srv = createTestStaticServer();
+    try {
+      const port = await srv.server.start(0);
+      const res = await fetchText(`http://127.0.0.1:${port}/style.css`);
+      assert.equal(res.headers.get('x-content-type-options'), 'nosniff');
+    } finally {
+      await srv.close();
+    }
+  });
+
+  it('serves null byte in path returns forbidden', async () => {
+    const srv = createTestStaticServer();
+    try {
+      const port = await srv.server.start(0);
+      const res = await fetchText(`http://127.0.0.1:${port}/safe%00`);
+      assert.ok(res.status === 403 || res.status === 400, 'null byte should be rejected');
+    } finally {
+      await srv.close();
+    }
+  });
+});
+
+describe('static compression and conditional requests', () => {
+  function writeBigCss(dir) {
+    const css = `body { color: red; }\n${Array.from({ length: 200 }, (_, i) => `.rule-${i} { margin: ${i}px; padding: ${i}px; }`).join('\n')}\n`;
+    writeFileSync(join(dir, 'style.css'), css);
+    return css;
+  }
+
+  it('gzips when Accept-Encoding: gzip, with correct decoded body', async () => {
+    const srv = createTestStaticServer();
+    try {
+      const port = await srv.server.start(0);
+      const css = writeBigCss(srv.staticDir);
+      const res = await rawRequest(port, '/style.css', { headers: { 'accept-encoding': 'gzip' } });
+      assert.equal(res.headers['content-encoding'], 'gzip');
+      assert.equal(res.headers.vary, 'Accept-Encoding');
+      assert.ok(res.body.length < css.length, `compressed body should be smaller than raw, got ${res.body.length} vs ${css.length}`);
+      assert.equal(gunzipSync(res.body).toString(), css);
+    } finally {
+      await srv.close();
+    }
+  });
+
+  it('prefers brotli when both brotli and gzip accepted', async () => {
+    const srv = createTestStaticServer();
+    try {
+      const port = await srv.server.start(0);
+      const css = writeBigCss(srv.staticDir);
+      const res = await rawRequest(port, '/style.css', { headers: { 'accept-encoding': 'br, gzip' } });
+      assert.equal(res.headers['content-encoding'], 'br');
+      assert.ok(brotliDecompressSync(res.body).toString() === css);
+    } finally {
+      await srv.close();
+    }
+  });
+
+  it('does not set content-encoding when no supported encoding accepted', async () => {
+    const srv = createTestStaticServer();
+    try {
+      const port = await srv.server.start(0);
+      const css = writeBigCss(srv.staticDir);
+      const res = await rawRequest(port, '/style.css', { headers: { 'accept-encoding': 'deflate' } });
+      assert.equal(res.headers['content-encoding'], undefined);
+      assert.equal(res.body.toString(), css);
+    } finally {
+      await srv.close();
+    }
+  });
+
+  it('honors q=0 as rejection', async () => {
+    const srv = createTestStaticServer();
+    try {
+      const port = await srv.server.start(0);
+      writeBigCss(srv.staticDir);
+      const res = await rawRequest(port, '/style.css', { headers: { 'accept-encoding': 'gzip;q=0, br;q=0.5' } });
+      assert.equal(res.headers['content-encoding'], 'br');
+    } finally {
+      await srv.close();
+    }
+  });
+
+  it('HEAD reports the encoded content-length without a body', async () => {
+    const srv = createTestStaticServer();
+    try {
+      const port = await srv.server.start(0);
+      writeBigCss(srv.staticDir);
+      const res = await rawRequest(port, '/style.css', { method: 'HEAD', headers: { 'accept-encoding': 'gzip' } });
+      assert.equal(res.headers['content-encoding'], 'gzip');
+      assert.ok(Number(res.headers['content-length']) < writeBigCss(srv.staticDir).length);
+      assert.equal(res.body.length, 0);
+    } finally {
+      await srv.close();
+    }
+  });
+
+  it('returns 304 for If-None-Match with the served etag, and stays 200 after file change', async () => {
+    const srv = createTestStaticServer();
+    try {
+      const port = await srv.server.start(0);
+      writeBigCss(srv.staticDir);
+      const first = await rawRequest(port, '/style.css');
+      const etag = first.headers.etag;
+      assert.match(etag, /^W\//, 'etag should be weak');
+
+      const notMod = await rawRequest(port, '/style.css', { headers: { 'if-none-match': etag } });
+      assert.equal(notMod.status, 304);
+      assert.equal(notMod.body.length, 0);
+
+      writeFileSync(join(srv.staticDir, 'style.css'), 'body { color: blue; }\n');
+      const changed = await rawRequest(port, '/style.css', { headers: { 'if-none-match': etag } });
+      assert.equal(changed.status, 200, 'mtime change must invalidate the etag');
+      assert.equal(changed.body.toString(), 'body { color: blue; }\n');
+    } finally {
+      await srv.close();
+    }
+  });
+
+  it('matches etag weakly (W/ prefix ignored on comparison)', async () => {
+    const srv = createTestStaticServer();
+    try {
+      const port = await srv.server.start(0);
+      writeBigCss(srv.staticDir);
+      const first = await rawRequest(port, '/style.css');
+      // strip W/ and surrounding quotes -> send back a strong-looking etag
+      const opaque = first.headers.etag.replace(/^W\//, '').replace(/"/g, '');
+      const res = await rawRequest(port, '/style.css', { headers: { 'if-none-match': `"${opaque}"` } });
+      assert.equal(res.status, 304);
+    } finally {
+      await srv.close();
+    }
+  });
+
+  it('does not compress files below the 256B threshold but still serves them', async () => {
+    const srv = createTestStaticServer();
+    try {
+      const port = await srv.server.start(0);
+      // default style.css is 19 bytes
+      const res = await rawRequest(port, '/style.css', { headers: { 'accept-encoding': 'gzip, br' } });
+      assert.equal(res.headers['content-encoding'], undefined);
+      assert.equal(res.headers.vary, 'Accept-Encoding');
+      assert.equal(res.body.toString(), 'body { color: red; }');
+    } finally {
+      await srv.close();
+    }
+  });
+
+  it('serves compressible repeated requests from the memory cache (stable content, no disk churn symptom)', async () => {
+    const srv = createTestStaticServer();
+    try {
+      const port = await srv.server.start(0);
+      writeBigCss(srv.staticDir);
+      const a = await rawRequest(port, '/style.css', { headers: { 'accept-encoding': 'gzip' } });
+      const b = await rawRequest(port, '/style.css', { headers: { 'accept-encoding': 'gzip' } });
+      assert.equal(a.body.length, b.body.length);
+      assert.equal(a.headers.etag, b.headers.etag);
+    } finally {
+      await srv.close();
+    }
+  });
+
+  it('SPA fallback serves index.html with etag and compression', async () => {
+    const srv = createTestStaticServer();
+    try {
+      const port = await srv.server.start(0);
+      // pad index.html over the compression threshold
+      writeFileSync(join(srv.staticDir, 'index.html'), `<html><body>SPA ${'x'.repeat(400)}</body></html>`);
+      const res = await rawRequest(port, '/deals', { headers: { 'accept-encoding': 'gzip' } });
+      assert.equal(res.status, 200);
+      assert.equal(res.headers['content-encoding'], 'gzip');
+      assert.equal(res.headers['cache-control'], 'no-cache');
+      assert.equal(res.headers['x-content-type-options'], 'nosniff');
+      assert.ok(gunzipSync(res.body).toString().includes('SPA'));
+    } finally {
+      await srv.close();
+    }
+  });
+});
+> openrouter-deepseek-v4.1-flash · deepseek/deepseek-v4.1-flash
+Now let me check the environment, scope, and grep for all Host-into-URL sites.
+[0m$ [0mnode --version; echo "---"; sed -n '1,60p' package.json
+v26.7.0
+---
+{
+  "name": "nz-grocery-prices",
+  "version": "0.1.0",
+  "description": "Local-first New Zealand grocery price history and sale intelligence",
+  "type": "module",
+  "main": "./src/index.js",
+  "bin": {
+    "grocery-prices": "./scripts/grocery-prices.js",
+    "paknsave": "./scripts/paknsave.js",
+    "newworld": "./scripts/newworld.js",
+    "woolworths": "./scripts/woolworths.js",
+    "freshchoice": "./scripts/freshchoice.js",
+    "warehouse": "./scripts/warehouse.js"
+  },
+  "types": "./src/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./src/index.d.ts",
+      "import": "./src/index.js"
+    },
+    "./foodstuffs": {
+      "types": "./src/adapters/foodstuffs.d.ts",
+      "import": "./src/adapters/foodstuffs.js"
+    },
+    "./woolworths": {
+      "types": "./src/adapters/woolworths.d.ts",
+      "import": "./src/adapters/woolworths.js"
+    },
+    "./freshchoice": {
+      "types": "./src/adapters/freshchoice.d.ts",
+      "import": "./src/adapters/freshchoice.js"
+    },
+    "./warehouse": {
+      "types": "./src/adapters/warehouse.d.ts",
+      "import": "./src/adapters/warehouse.js"
+    }
+  },
+  "files": [
+    "src",
+    "scripts",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "test": "node --test",
+    "check": "node --check src/*.js && node --check src/adapters/*.js && node --check src/domain/*.js && node --check src/server/*.js && node --check src/server/handlers/*.js && node --check src/sqlite/*.js && node --check src/app/*.js && node --check src/matching/*.js && node --check scripts/*.js && node --check scripts/lib/*.js && node --check retailers/_lib/*.js && node --check retailers/*/*.js",
+    "prices": "node scripts/grocery-prices.js",
+    "build-db": "node scripts/build-db.js",
+    "matching": "node scripts/matching-cli.js",
+    "compact": "node scripts/compact-archive.js",
+    "archive:repair": "node scripts/repair-archive.js --file data/prices.jsonl --force",
+    "paknsave": "node scripts/paknsave.js",
+    "newworld": "node scripts/newworld.js",
+    "woolworths": "node scripts/woolworths.js",
+    "freshchoice": "node scripts/freshchoice.js",
+    "warehouse": "node scripts/warehouse.js",
+    "archive:local": "sh scripts/archive-daily-local.sh",
+    "breadth:nightly": "sh scripts/breadth-pilot-nightly.sh",
+    "breadth:report": "node scripts/breadth-report.js",
+    "retailers:nightly": "node scripts/retailers-nightly.js",
+[0m$ [0mrg -n "headers\.host|headers\['host'\]|\bhost\b" src/ --glob '*.js' | head -50; echo "=====new URL====="; rg -n "new URL\(" src/ --glob '*.js' | head -50
+src/app/server.js:172:        url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+src/app/server.js:307:  const host = process.env.HOST || '127.0.0.1';
+src/app/server.js:313:    console.log(`[server] price·minder listening on http://${host}:${actualPort}`);
+src/server/server.js:77:    return new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+src/adapters/freshchoice-breadth.js:47: * otherwise GET whatever host an API response names. Returns the normalized
+src/adapters/freshchoice-breadth.js:60:  const { host } = parsed;
+src/adapters/freshchoice-breadth.js:61:  if (host !== ORIGIN_HOST_APEX && !host.endsWith(ORIGIN_HOST_SUFFIX)) {
+src/adapters/foodstuffs-mobile.js:78:    // pilot proved every wrapper-layer (crawler host slots) hung against
+=====new URL=====
+src/adapters/freshchoice.js:219:      url: new URL(product.path || `/lines/${product.id}`, options.origin ?? DEFAULT_ORIGIN).toString(),
+src/adapters/freshchoice.js:233:    const hostname = new URL(this.origin).hostname;
+src/adapters/freshchoice.js:282:    const url = new URL(path, this.origin);
+src/adapters/warehouse-breadth.js:213:    const url = new URL("/search/updategrid", origin);
+src/adapters/warehouse.js:176:      url: new URL(product.path || `/p/${product.id}.html`, options.origin ?? DEFAULT_ORIGIN).toString(),
+src/adapters/warehouse.js:222:    const url = new URL("/search/updategrid", this.origin);
+src/adapters/freshchoice-breadth.js:53:    parsed = new URL(origin);
+src/sqlite/schema.js:64:  const dir = new URL('./migrations/projection/', url).pathname;
+src/sqlite/schema.js:70:  const dir = new URL('./migrations/app/', url).pathname;
+src/server/server.js:77:    return new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+src/server/server.js:234:      const originUrl = new URL(origin);
+src/app/server.js:172:        url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+[0m$ [0mgit show 1b91fc3 --name-only --pretty=format: ; echo "=====FOREIGN UNCOMMITTED====="; git status --porcelain=v1
+src/app/server.js
+src/server/server.js
+test/server/server-static.test.js
+=====FOREIGN UNCOMMITTED=====
+ M retailers/_lib/estar-category.js
+ M retailers/_lib/jsonld-pdp.js
+ M retailers/_lib/magento-graphql.js
+ M test/retailers/estar-category.test.js
+ M test/retailers/jsonld-superliquor.test.js
+ M test/retailers/magento-graphql.test.js
+?? artifacts/automation-receipts/2026-09-23/2026-09-23-1010-attempt-2-nz-grocery-prices-1010.md
+?? artifacts/reviews/2026-09-23-1010-attempt2-hostile-review-1b91fc3-openrouter.dispatch.log
+?? artifacts/reviews/2026-09-23-1010-attempt2-ordinary-review-1b91fc3.dispatch.log
+> openrouter-deepseek-v4.1-flash · deepseek/deepseek-v4.1-flash
+Scope is clean. Now let me empirically test whether the two new tests fail against the parent code, using an isolated extraction in the approved temp area.
+[0m$ [0mset -e
+BASE=/private/var/folders/71/2pg61l9d535gyhsjzvyj58kc0000gn/T/opencode
+WORK="$BASE/131-parent"
+rm -rf "$WORK"; mkdir -p "$WORK"
+cd /Users/server/Development/nz-grocery-prices
+git archive 1b91fc3~1 | tar -x -C "$WORK"
+git show 1b91fc3:test/server/server-static.test.js > "$WORK/test/server/server-static.test.js"
+echo "parent src/server/server.js requestUrl present?"; rg -n "function requestUrl" "$WORK/src/server/server.js" || echo "ABSENT (expected)"
+echo "parent fallback try/new URL:"; rg -n "new URL\(req.url" "$WORK/src/app/server.js"
+echo "extracted ok"
+parent src/server/server.js requestUrl present?
+ABSENT (expected)
+parent fallback try/new URL:
+170:      const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+extracted ok
+> openrouter-deepseek-v4.1-flash · deepseek/deepseek-v4.1-flash
+[0m$ [0mBASE=/private/var/folders/71/2pg61l9d535gyhsjzvyj58kc0000gn/T/opencode
+WORK="$BASE/131-parent"
+cd "$WORK"
+node --test --test-name-pattern="malformed Host" test/server/server-static.test.js 2>&1 | tail -60
+GET /style.css 500 2ms
+[static] Error: Invalid URL
+▶ static serving
+  ✖ answers 400 for a malformed Host header on the request loop (#94 family) (14.857ms)
+  ✖ static fallback answers 400 for a malformed Host header when driven directly (#94 family) (0.2135ms)
+✖ static serving (15.823584ms)
+ℹ tests 2
+ℹ suites 1
+ℹ pass 0
+ℹ fail 2
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 64.234166
+
+✖ failing tests:
+
+test at test/server/server-static.test.js:181:3
+✖ answers 400 for a malformed Host header on the request loop (#94 family) (14.857ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  500 !== 400
+  
+      at TestContext.<anonymous> (file:///private/var/folders/71/2pg61l9d535gyhsjzvyj58kc0000gn/T/opencode/131-parent/test/server/server-static.test.js:187:14)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1404:7)
+      at async Promise.all (index 9)
+      at async Suite.run (node:internal/test_runner/test:1889:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 500,
+    expected: 400,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test/server/server-static.test.js:194:3
+✖ static fallback answers 400 for a malformed Host header when driven directly (#94 family) (0.2135ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  500 !== 400
+  
+      at TestContext.<anonymous> (file:///private/var/folders/71/2pg61l9d535gyhsjzvyj58kc0000gn/T/opencode/131-parent/test/server/server-static.test.js:203:12)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1397:25)
+      at Suite.processPendingSubtests (node:internal/test_runner/test:969:18)
+      at Test.postRun (node:internal/test_runner/test:1537:19)
+      at Test.run (node:internal/test_runner/test:1462:12)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Promise.all (index 9)
+      at async Suite.run (node:internal/test_runner/test:1889:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 500,
+    expected: 400,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+> openrouter-deepseek-v4.1-flash · deepseek/deepseek-v4.1-flash
+Both tests confirmed genuine (500 !== 400 against parent). Now let me probe the WHATWG URL edges against the fixed code with a raw-socket harness.
+[0m$ [0mBASE=/private/var/folders/71/2pg61l9d535gyhsjzvyj58kc0000gn/T/opencode
+mkdir -p "$BASE/131-probe"
+cat > "$BASE/131-probe/probe.mjs" <<'EOF'
+import net from 'node:net';
+import { mkdtempSync, writeFileSync, mkdirSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { createStaticFallback } from '/Users/server/Development/nz-grocery-prices/src/app/server.js';
+import { Server } from '/Users/server/Development/nz-grocery-prices/src/server/server.js';
+import { AppDatabase } from '/Users/server/Development/nz-grocery-prices/src/sqlite/app-db.js';
+import { Auth } from '/Users/server/Development/nz-grocery-prices/src/app/auth.js';
+
+const tmp = mkdtempSync(join(tmpdir(), 'probe-'));
+const staticDir = join(tmp, 'public');
+mkdirSync(staticDir, { recursive: true });
+writeFileSync(join(staticDir, 'index.html'), '<html><body>SPA</body></html>');
+writeFileSync(join(staticDir, 'style.css'), 'body { color: red; }');
+
+const dbDir = mkdtempSync(join(tmpdir(), 'probe-db-'));
+const appDb = new AppDatabase(join(dbDir, 'app.db'));
+const auth = new Auth(appDb, { clock: () => Date.now() });
+const server = new Server({ appDb, auth });
+server.setFallback(createStaticFallback(staticDir, { error(){}, info(){}, log(){}, warn(){} }));
+const port = await server.start(0);
+
+function raw(requestLine, hostLine) {
+  return new Promise((resolve) => {
+    const sock = net.connect(port, '127.0.0.1', () => {
+      let req = `${requestLine}\r\n`;
+      if (hostLine !== null) req += `Host: ${hostLine}\r\n`;
+      req += 'Connection: close\r\n\r\n';
+      sock.write(req);
+    });
+    let buf = '';
+    sock.on('data', d => { buf += d.toString('latin1'); });
+    sock.on('end', () => {
+      const line = buf.split('\r\n')[0];
+      const m = /^HTTP\/1\.1 (\d{3})/.exec(line);
+      resolve({ status: m ? m[1] : 'PARSE_ERR', line, len: buf.length });
+    });
+    sock.on('error', e => resolve({ status: 'SOCKERR', line: e.message }));
+    sock.setTimeout(4000, () => { sock.destroy(); resolve({ status: 'TIMEOUT', line: 'timeout', len: buf.length }); });
+  });
+}
+
+const cases = [
+  ['baseline valid host', `GET /style.css HTTP/1.1`, `127.0.0.1:${port}`],
+  ['trailing slash /deals/', `GET /deals/ HTTP/1.1`, `127.0.0.1:${port}`],
+  ['root /', `GET / HTTP/1.1`, `127.0.0.1:${port}`],
+  ['HTTP/1.0 no Host', `GET /style.css HTTP/1.0`, null],
+  ['empty Host', `GET /style.css HTTP/1.1`, ``],
+  ['space host', `GET /style.css HTTP/1.1`, `exa mple.com`],
+  ['port 99999', `GET /style.css HTTP/1.1`, `127.0.0.1:99999`],
+  ['port 65536', `GET /style.css HTTP/1.1`, `127.0.0.1:65536`],
+  ['port abc', `GET /style.css HTTP/1.1`, `127.0.0.1:abc`],
+  ['port -1', `GET /style.css HTTP/1.1`, `127.0.0.1:-1`],
+  ['unbalanced [', `GET /style.css HTTP/1.1`, `[::1`],
+  ['bracket ok', `GET /style.css HTTP/1.1`, `[::1]:8080`],
+  ['credentials', `GET /style.css HTTP/1.1`, `user:pass@127.0.0.1:${port}`],
+  ['creds no host', `GET /style.css HTTP/1.1`, `user:pass@`],
+  ['scheme-like', `GET /style.css HTTP/1.1`, `http://evil`],
+  ['hash host', `GET /style.css HTTP/1.1`, `exa#mple.com`],
+  ['query host', `GET /style.css HTTP/1.1`, `exa?mple.com`],
+  ['comma host', `GET /style.css HTTP/1.1`, `a,b`],
+  ['percent host', `GET /style.css HTTP/1.1`, `exa%20mple.com`],
+  ['nul host', `GET /style.css HTTP/1.1`, `exa\x00mple`],
+  ['tab host', `GET /style.css HTTP/1.1`, `exa\tmple.com`],
+  ['backslash host', `GET /style.css HTTP/1.1`, `exa\\mple.com`],
+  ['underscore host', `GET /style.css HTTP/1.1`, `exa_mple.com`],
+  ['trailing dot', `GET /style.css HTTP/1.1`, `example.com.`],
+  ['leading dot', `GET /style.css HTTP/1.1`, `.example.com`],
+  ['unicode host', `GET /style.css HTTP/1.1`, `exámple.com`],
+  ['lone @', `GET /style.css HTTP/1.1`, `@`],
+  ['lone :', `GET /style.css HTTP/1.1`, `:`],
+  ['abs-form valid host', `GET http://evil.com/style.css HTTP/1.1`, `127.0.0.1:${port}`],
+  ['abs-form bad host hdr', `GET http://evil.com/style.css HTTP/1.1`, `exa mple.com`],
+  ['abs-form percent host', `GET http://exa%20mple.com/style.css HTTP/1.1`, `127.0.0.1:${port}`],
+  ['asterisk OPTIONS', `OPTIONS * HTTP/1.1`, `127.0.0.1:${port}`],
+  ['route param malformed pct', `GET /api/products/%zz HTTP/1.1`, `127.0.0.1:${port}`],
+  ['space in target path', `GET /style.css?q=a b HTTP/1.1`, `127.0.0.1:${port}`],
+];
+
+for (const [name, rl, hl] of cases) {
+  const r = await raw(rl, hl);
+  console.log(`${String(r.status).padEnd(10)} | ${name.padEnd(28)} | ${JSON.stringify(hl)}`);
+}
+
+await server.stop();
+try { appDb.close(); } catch {}
+rmSync(tmp, { recursive: true, force: true });
+rmSync(dbDir, { recursive: true, force: true });
+EOF
+cd /Users/server/Development/nz-grocery-prices
+node "$BASE/131-probe/probe.mjs" 2>&1 | grep -v "^GET\|^POST\|^OPTIONS\|^Head"
+[migrate] Applied 001_app_auth (0ms)
+[migrate] Applied 002_product_matching (0ms)
+200        | baseline valid host          | "127.0.0.1:61803"
+200        | trailing slash /deals/       | "127.0.0.1:61803"
+200        | root /                       | "127.0.0.1:61803"
+200        | HTTP/1.0 no Host             | null
+200        | empty Host                   | ""
+400        | space host                   | "exa mple.com"
+400        | port 99999                   | "127.0.0.1:99999"
+400        | port 65536                   | "127.0.0.1:65536"
+400        | port abc                     | "127.0.0.1:abc"
+400        | port -1                      | "127.0.0.1:-1"
+400        | unbalanced [                 | "[::1"
+200        | bracket ok                   | "[::1]:8080"
+200        | credentials                  | "user:pass@127.0.0.1:61803"
+400        | creds no host                | "user:pass@"
+200        | scheme-like                  | "http://evil"
+200        | hash host                    | "exa#mple.com"
+200        | query host                   | "exa?mple.com"
+200        | comma host                   | "a,b"
+400        | percent host                 | "exa%20mple.com"
+400        | nul host                     | "exa\u0000mple"
+200        | tab host                     | "exa\tmple.com"
+200        | backslash host               | "exa\\mple.com"
+200        | underscore host              | "exa_mple.com"
+200        | trailing dot                 | "example.com."
+200        | leading dot                  | ".example.com"
+200        | unicode host                 | "exámple.com"
+400        | lone @                       | "@"
+400        | lone :                       | ":"
+200        | abs-form valid host          | "127.0.0.1:61803"
+400        | abs-form bad host hdr        | "exa mple.com"
+400        | abs-form percent host        | "127.0.0.1:61803"
+404        | asterisk OPTIONS             | "127.0.0.1:61803"
+400        | route param malformed pct    | "127.0.0.1:61803"
+400        | space in target path         | "127.0.0.1:61803"
+> openrouter-deepseek-v4.1-flash · deepseek/deepseek-v4.1-flash
+No 500s on any edge. Let me check duplicate/host-parser edges, run the focused tests on fixed code, and run `npm run check`.
+[0m$ [0mBASE=/private/var/folders/71/2pg61l9d535gyhsjzvyj58kc0000gn/T/opencode
+cat > "$BASE/131-probe/dup.mjs" <<'EOF'
+import net from 'node:net';
+import { mkdtempSync, writeFileSync, mkdirSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { createStaticFallback } from '/Users/server/Development/nz-grocery-prices/src/app/server.js';
+import { Server } from '/Users/server/Development/nz-grocery-prices/src/server/server.js';
+import { AppDatabase } from '/Users/server/Development/nz-grocery-prices/src/sqlite/app-db.js';
+import { Auth } from '/Users/server/Development/nz-grocery-prices/src/app/auth.js';
+const tmp = mkdtempSync(join(tmpdir(), 'dup-'));
+const staticDir = join(tmp, 'public'); mkdirSync(staticDir, { recursive: true });
+writeFileSync(join(staticDir,'style.css'),'body{}');
+const dbDir = mkdtempSync(join(tmpdir(),'dup-db-'));
+const appDb = new AppDatabase(join(dbDir,'app.db'));
+const auth = new Auth(appDb,{clock:()=>Date.now()});
+const server = new Server({appDb,auth});
+server.setFallback(createStaticFallback(staticDir,{error(){},info(){},log(){},warn(){}}));
+const port = await server.start(0);
+function raw(headersBlock){
+  return new Promise(res=>{
+    const sock=net.connect(port,'127.0.0.1',()=>{
+      sock.write(`GET /style.css HTTP/1.1\r\n${headersBlock}Connection: close\r\n\r\n`);
+    });
+    let buf=''; sock.on('data',d=>buf+=d.toString('latin1'));
+    sock.on('end',()=>{const m=/^HTTP\/1\.1 (\d{3})/.exec(buf.split('\r\n')[0]);res(m?m[1]:'ERR');});
+    sock.on('error',e=>res('SOCKERR '+e.message));
+    sock.setTimeout(3000,()=>{sock.destroy();res('TIMEOUT');});
+  });
+}
+const blocks = [
+  ['duplicate Host',        `Host: a.com\r\nHost: b.com\r\n`],
+  ['duplicate Host malformed', `Host: ok.com\r\nHost: exa mple.com\r\n`],
+  ['Host + obs-fold',       `Host: exa\r\n mple.com\r\n`],
+  ['two hosts comma',       `Host: a.com, b.com\r\n`],
+  ['Host length 5000',      `Host: ${'a'.repeat(5000)}\r\n`],
+  ['Host only colon port',  `Host: :8080\r\n`],
+  ['Host space lead/trail', `Host:   ok.com   \r\n`],
+];
+for(const [n,b] of blocks) console.log(`${await raw(b)} | ${n}`);
+await server.stop(); try{appDb.close();}catch{}
+rmSync(tmp,{recursive:true,force:true}); rmSync(dbDir,{recursive:true,force:true});
+EOF
+node "$BASE/131-probe/dup.mjs" 2>&1 | grep -v "migrate\|^GET"
+200 | duplicate Host
+200 | duplicate Host malformed
+400 | Host + obs-fold
+400 | two hosts comma
+200 | Host length 5000
+400 | Host only colon port
+200 | Host space lead/trail
+[0m$ [0mcd /Users/server/Development/nz-grocery-prices
+echo "=== focused new tests ==="; node --test --test-name-pattern="malformed Host" test/server/server-static.test.js 2>&1 | tail -12
+echo "=== npm run check ==="; npm run check >/tmp/131-check.log 2>&1; echo "rc=$?"; tail -3 /tmp/131-check.log
+=== focused new tests ===
+▶ static serving
+  ✔ answers 400 for a malformed Host header on the request loop (#94 family) (12.180875ms)
+  ✔ static fallback answers 400 for a malformed Host header when driven directly (#94 family) (0.180083ms)
+✔ static serving (12.923459ms)
+ℹ tests 2
+ℹ suites 1
+ℹ pass 2
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 65.294167
+=== npm run check ===
+rc=0
+> nz-grocery-prices@0.1.0 check
+> node --check src/*.js && node --check src/adapters/*.js && node --check src/domain/*.js && node --check src/server/*.js && node --check src/server/handlers/*.js && node --check src/sqlite/*.js && node --check src/app/*.js && node --check src/matching/*.js && node --check scripts/*.js && node --check scripts/lib/*.js && node --check retailers/_lib/*.js && node --check retailers/*/*.js
+> openrouter-deepseek-v4.1-flash · deepseek/deepseek-v4.1-flash
+Let me check the app-server composition (single loop vs. standalone fallback) and the import sharing, plus verify the Origin path.
+[0m$ [0mcd /Users/server/Development/nz-grocery-prices
+echo "=== imports + createStaticFallback export/signature ==="; sed -n '1,40p' src/app/server.js
+echo "=== createAppServer composition ==="; sed -n '295,340p' src/app/server.js
+echo "=== usages of createStaticFallback ==="; rg -n "createStaticFallback" src/ test/ scripts/
+=== imports + createStaticFallback export/signature ===
+import { readFileSync, statSync, existsSync } from 'node:fs';
+import { extname, join, dirname, resolve, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { gzipSync, brotliCompressSync } from 'node:zlib';
+import { DatabaseSync } from 'node:sqlite';
+import { ProjectionRepository } from '../sqlite/projection-repository.js';
+import { AppDatabase } from '../sqlite/app-db.js';
+import { Auth } from './auth.js';
+import { Server, parseAcceptEncoding } from '../server/server.js';
+import { createPublicHandlers } from '../server/handlers/public.js';
+import { createPrivateHandlers } from '../server/handlers/private.js';
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const PUBLIC_DIR = join(HERE, '..', '..', 'public');
+const DATA_DIR = join(HERE, '..', '..', 'data');
+
+const MIME_TYPES = {
+  '.html': 'text/html; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.json': 'application/json',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.gif': 'image/gif',
+  '.svg': 'image/svg+xml',
+  '.ico': 'image/x-icon',
+  '.woff2': 'font/woff2',
+  '.woff': 'font/woff',
+  '.ttf': 'font/ttf',
+  '.map': 'application/json',
+};
+
+const SPNA_FALLBACK_ROUTES = ['/deals', '/browse', '/watchlist', '/saved', '/settings'];
+
+function isNavigationRoute(pathname) {
+  if (pathname === '/') return true;
+  return SPNA_FALLBACK_ROUTES.some(r => pathname === r || pathname.startsWith(r + '/'));
+}
+
+=== createAppServer composition ===
+  server.get('/api/saved-searches', privateHandlers.getSavedSearches);
+  server.post('/api/saved-searches', privateHandlers.createSavedSearch);
+  server.delete('/api/saved-searches/:searchId', privateHandlers.deleteSavedSearch);
+  server.get('/api/new-products', privateHandlers.getNewProducts);
+
+  server.setFallback(createStaticFallback(publicDir, console, { immutableAssets }));
+  console.log(`[server] static assets: ${publicDir === distDir ? 'public-dist (immutable, content-hashed)' : 'public (dev mode)'}`);
+
+  return { server, appDb, projDb };
+}
+
+function main() {
+  const host = process.env.HOST || '127.0.0.1';
+  const port = parseInt(process.env.PORT || '3010', 10);
+
+  const app = createAppServer();
+
+  app.server.start(port).then(actualPort => {
+    console.log(`[server] price·minder listening on http://${host}:${actualPort}`);
+  });
+
+  const shutdown = () => {
+    console.log('[server] Shutting down...');
+    app.server.stop().then(() => {
+      try { app.appDb.close(); } catch {}
+      try { app.projDb?.close(); } catch {}
+      process.exit(0);
+    });
+  };
+
+  process.on('SIGINT', shutdown);
+  process.on('SIGTERM', shutdown);
+}
+
+const isMain = process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (isMain) {
+  main();
+}
+
+export { createAppServer, main, createStaticFallback };
+=== usages of createStaticFallback ===
+test/server/server-dist-static.test.js:8:import { createStaticFallback } from '../../src/app/server.js';
+test/server/server-dist-static.test.js:40:  server.setFallback(createStaticFallback(distDir, console, { immutableAssets: true }));
+test/server/server-static.test.js:8:import { createStaticFallback } from '../../src/app/server.js';
+test/server/server-static.test.js:38:// Uses the REAL createStaticFallback from src/app/server.js so tests exercise
+test/server/server-static.test.js:59:  server.setFallback(createStaticFallback(staticDir, console));
+test/server/server-static.test.js:195:    const fallback = createStaticFallback(join(tmpdir(), 'static-host-test-missing'), console);
+src/app/server.js:51:function createStaticFallback(publicDir, logger, { immutableAssets = false } = {}) {
+src/app/server.js:300:  server.setFallback(createStaticFallback(publicDir, console, { immutableAssets }));
+src/app/server.js:334:export { createAppServer, main, createStaticFallback };
+[0m$ [0mcd /Users/server/Development/nz-grocery-prices
+echo "=== parent vs fixed diff of app/server.js full ==="; git diff 1b91fc3~1 1b91fc3 -- src/app/server.js
+echo "=== check commit tree untouched foreign files ==="; git diff --name-only 1b91fc3~1 1b91fc3 -- retailers/ test/retailers/ | wc -l
+echo "=== foreign files unchanged in commit ==="; git diff --stat 1b91fc3~1 1b91fc3 -- retailers/_lib/ test/retailers/
+=== parent vs fixed diff of app/server.js full ===
+diff --git a/src/app/server.js b/src/app/server.js
+index 266ffc2..35a9869 100644
+--- a/src/app/server.js
++++ b/src/app/server.js
+@@ -167,7 +167,16 @@ function createStaticFallback(publicDir, logger, { immutableAssets = false } = {
+ 
+   return (req, res, pathname, requestId) => {
+     try {
+-      const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
++      let url;
++      try {
++        url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
++      } catch {
++        // The Host header is client-controlled; a malformed value must not
++        // reach the outer catch's 500 (#94 family).
++        res.writeHead(400, { 'content-type': 'text/plain' });
++        res.end('Bad request');
++        return;
++      }
+       let filePathname;
+       try {
+         filePathname = decodeURIComponent(url.pathname);
+=== check commit tree untouched foreign files ===
+       0
+=== foreign files unchanged in commit ===
+> openrouter-deepseek-v4.1-flash · deepseek/deepseek-v4.1-flash
+Let me run a few exotic host edges, the malformed-Origin path, and the full static test file.
+[0m$ [0mBASE=/private/var/folders/71/2pg61l9d535gyhsjzvyj58kc0000gn/T/opencode
+cat > "$BASE/131-probe/exotic.mjs" <<'EOF'
+import net from 'node:net';
+import { mkdtempSync, writeFileSync, mkdirSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { createStaticFallback } from '/Users/server/Development/nz-grocery-prices/src/app/server.js';
+import { Server } from '/Users/server/Development/nz-grocery-prices/src/server/server.js';
+import { AppDatabase } from '/Users/server/Development/nz-grocery-prices/src/sqlite/app-db.js';
+import { Auth } from '/Users/server/Development/nz-grocery-prices/src/app/auth.js';
+const tmp = mkdtempSync(join(tmpdir(),'exo-')); const d=join(tmp,'p'); mkdirSync(d,{recursive:true});
+writeFileSync(join(d,'style.css'),'body{}');
+const dbDir = mkdtempSync(join(tmpdir(),'exo-db-'));
+const appDb = new AppDatabase(join(dbDir,'app.db'));
+const auth = new Auth(appDb,{clock:()=>Date.now()});
+const server = new Server({appDb,auth});
+server.setFallback(createStaticFallback(d,{error(){},info(){},log(){},warn(){}}));
+// add a POST route to exercise CSRF ordering
+server.post('/api/x', () => ({ ok: true }));
+const port = await server.start(0);
+function raw(head){
+  return new Promise(res=>{
+    const sock=net.connect(port,'127.0.0.1',()=>sock.write(head));
+    let buf=''; sock.on('data',x=>buf+=x.toString('latin1'));
+    sock.on('end',()=>{const m=/^HTTP\/1\.1 (\d{3})/.exec(buf.split('\r\n')[0]);res(m?m[1]:'ERR');});
+    sock.on('error',e=>res('SOCKERR')); sock.setTimeout(3000,()=>{sock.destroy();res('TIMEOUT');});
+  });
+}
+const hosts=['example.com:0x50','example.com:080','[fe80::1%25eth0]','[v1.x]','0.0.0.0','[::ffff:1.2.3.4]','exa\u00a0mple.com','..','exa..mple','-bad-.com','xn--','a'.repeat(300)+'.com','\uFFFD','%','[]','[::]'];
+for(const h of hosts){
+  const s=await raw(`GET /style.css HTTP/1.1\r\nHost: ${h}\r\nConnection: close\r\n\r\n`);
+  console.log(`${s} | Host: ${JSON.stringify(h)}`);
+}
+// malformed Origin on POST
+for(const o of ['http://exa mple.com','not a url','http://127.0.0.1:'+port,'http://evil.com']){
+  const s=await raw(`POST /api/x HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nOrigin: ${o}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n`);
+  console.log(`${s} | POST Origin: ${JSON.stringify(o)}`);
+}
+await server.stop(); try{appDb.close();}catch{}
+rmSync(tmp,{recursive:true,force:true}); rmSync(dbDir,{recursive:true,force:true});
+EOF
+node "$BASE/131-probe/exotic.mjs" 2>&1 | grep -v "migrate\|^GET\|^POST"
+400 | Host: "example.com:0x50"
+200 | Host: "example.com:080"
+400 | Host: "[fe80::1%25eth0]"
+400 | Host: "[v1.x]"
+200 | Host: "0.0.0.0"
+200 | Host: "[::ffff:1.2.3.4]"
+400 | Host: "exa mple.com"
+200 | Host: ".."
+200 | Host: "exa..mple"
+200 | Host: "-bad-.com"
+200 | Host: "xn--"
+200 | Host: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.com"
+200 | Host: "�"
+400 | Host: "%"
+400 | Host: "[]"
+200 | Host: "[::]"
+200 | POST Origin: "http://exa mple.com"
+200 | POST Origin: "not a url"
+200 | POST Origin: "http://127.0.0.1:61879"
+403 | POST Origin: "http://evil.com"
+[0m$ [0mcd /Users/server/Development/nz-grocery-prices
+echo "=== full server-static test file (fixed) ==="; node --test test/server/server-static.test.js 2>&1 | grep -E "^ℹ (tests|pass|fail)"
+echo "=== server test dir ==="; node --test test/server/ 2>&1 | grep -E "^ℹ (tests|pass|fail)"
+=== full server-static test file (fixed) ===
+ℹ tests 28
+ℹ pass 28
+ℹ fail 0
+=== server test dir ===
+ℹ tests 1
+ℹ pass 0
+ℹ fail 1
+> openrouter-deepseek-v4.1-flash · deepseek/deepseek-v4.1-flash
+A `test/server/` run shows a failure — let me isolate it.
+[0m$ [0mcd /Users/server/Development/nz-grocery-prices
+node --test test/server/ 2>&1 | sed -n '1,80p'
+node:internal/modules/cjs/loader:1573
+  throw err;
+  ^
+
+Error: Cannot find module '/Users/server/Development/nz-grocery-prices/test/server'
+    at Module._resolveFilename (node:internal/modules/cjs/loader:1569:15)
+    at wrapResolveFilename (node:internal/modules/cjs/loader:1123:27)
+    at defaultResolveImplForCJSLoading (node:internal/modules/cjs/loader:1147:10)
+    at resolveForCJSWithHooks (node:internal/modules/cjs/loader:1174:12)
+    at Module._load (node:internal/modules/cjs/loader:1346:5)
+    at wrapModuleLoad (node:internal/modules/cjs/loader:261:19)
+    at Module.executeUserEntryPoint [as runMain] (node:internal/modules/run_main:154:5)
+    at node:internal/main/run_main_module:33:47 {
+  code: 'MODULE_NOT_FOUND',
+  requireStack: []
+}
+
+Node.js v26.7.0
+✖ test/server (26.964458ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 30.241125
+
+✖ failing tests:
+
+test at test/server:1:1
+✖ test/server (26.964458ms)
+  'test failed'
+> openrouter-deepseek-v4.1-flash · deepseek/deepseek-v4.1-flash
+Let me pin exact line numbers for evidence.
+[0m$ [0mcd /Users/server/Development/nz-grocery-prices
+echo "--- fixed src/server/server.js ---"; grep -n "function requestUrl\|Malformed Host header\|const url = requestUrl" src/server/server.js
+echo "--- fixed src/app/server.js ---"; grep -n "new URL(req.url\|Bad request\|client-controlled" src/app/server.js | head
+echo "--- tests ---"; grep -n "malformed Host" test/server/server-static.test.js
+echo "--- parent src/server/server.js line ---"; git show 1b91fc3~1:src/server/server.js | grep -n "new URL(req.url"
+echo "--- parent app/server.js line ---"; git show 1b91fc3~1:src/app/server.js | grep -n "new URL(req.url"
+echo "--- checkCSRF swallow line ---"; grep -n "originUrl = new URL\|if (err instanceof StatusError) throw err" src/server/server.js
+echo "--- foreign dirty files diffstat (unchanged by commit) ---"; git diff --name-only 1b91fc3~1 1b91fc3 -- retailers test | cat
+--- fixed src/server/server.js ---
+75:function requestUrl(req) {
+79:    throw new StatusError(400, 'BAD_REQUEST', 'Malformed Host header');
+263:      const url = requestUrl(req);
+--- fixed src/app/server.js ---
+172:        url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+174:        // The Host header is client-controlled; a malformed value must not
+177:        res.end('Bad request');
+188:        res.end('Bad request');
+--- tests ---
+181:  it('answers 400 for a malformed Host header on the request loop (#94 family)', async () => {
+185:      // Raw request so the malformed Host reaches the server verbatim.
+194:  it('static fallback answers 400 for a malformed Host header when driven directly (#94 family)', () => {
+--- parent src/server/server.js line ---
+252:      const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+--- parent app/server.js line ---
+170:      const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+--- checkCSRF swallow line ---
+234:      const originUrl = new URL(origin);
+245:      if (err instanceof StatusError) throw err;
+--- foreign dirty files diffstat (unchanged by commit) ---
+test/server/server-static.test.js
+> openrouter-deepseek-v4.1-flash · deepseek/deepseek-v4.1-flash
+Let me check the tracker for existing coverage before deciding on tickets.
+[0m$ [0mcd /Users/server/Development/nz-grocery-prices
+git remote -v 2>/dev/null | head -2
+gh issue list --state open --limit 30 2>&1 | head -40
+origin	https://github.com/JavaGT/nz-grocery-prices.git (fetch)
+origin	https://github.com/JavaGT/nz-grocery-prices.git (push)
+134	OPEN	[retailers/server] evaluate: createStaticFallback re-derives the URL from the Host header it was already handed		2026-09-23T02:54:32Z
+133	OPEN	[retailers] fix: pin the estar empty-UA wire contract in family tests; evaluate client-side default (hostile-review follow-up on dac33da)		2026-09-23T02:40:53Z
+132	OPEN	[config-review] evaluate: bash-guard raw-text match false-positives on prose payloads (2nd instance: gh issue create body)		2026-09-22T14:13:44Z
+131	OPEN	[server] fix: malformed Host header answers 500 via new URL throw — fourth client-input→500 site of the #94 family		2026-09-23T02:40:51Z
+130	OPEN	Thanks for this, and emailing you bounced		2026-09-21T21:16:21Z
+129	OPEN	[config-review] evaluate: collector.env — the documented WOOLWORTHS_COOKIE home — exists at neither documented path; woolworths lane demonstrably runs cookieless		2026-09-19T23:15:15Z
+125	OPEN	[collection] evaluate: breadth error.log is unstamped and append-across-runs — per-run error-log claims are unverifiable (#121 root cause)		2026-09-19T23:15:32Z
+124	OPEN	[collection] estar-category 406 rejections masked as "empty = normal variance" on 2026-09-18-0500 — zero-yield outcome hides fetch errors from retry and gate		2026-09-18T23:07:44Z
+123	OPEN	[quick-scan] flaky: query-observations fixture lets seed timestamps straddle a millisecond tick		2026-09-17T22:56:09Z
+121	OPEN	[docs] fix: 2026-09-17-1010 receipt claims breadth 'error log = documented clamp warnings only' — log holds 20 mobile-API 500s + 4 crawl aborts	documentation	2026-09-17T23:14:09Z
+120	OPEN	[collection] evaluate: woolworths breadth health has no offer-yield signal — 8 → 10,031 offers/night swings pass unnoticed	collection	2026-09-19T23:15:30Z
+119	OPEN	[collection] fix: woolworths-breadth.js lacks the resume-manifest checkpoint every sibling breadth script has	collection	2026-09-16T23:14:14Z
+118	OPEN	[collection] evaluate: fully-idle Foodstuffs breadth nights pass as healthy — 0 seeds / 0 pages / 0 products feed the nightly streak	collection	2026-09-16T23:13:59Z
+117	OPEN	[quick-scan] docs: retailers/README.md still frames the campaign as 'The 50' — nightly rotation now drives 497 folders		2026-09-16T22:24:37Z
+116	OPEN	[quick-scan] docs/CLI: --force-discovery missing from printHelp; pageRetryRounds tested but not production-tunable		2026-09-16T22:24:36Z
+115	OPEN	[quick-scan] fix: unowned cross-file string contract — 'zero valid observations' keys the empty outcome		2026-09-16T22:24:35Z
+114	OPEN	[quick-scan] evaluate: main() re-computes the planning block runRetailersNightly recomputes; --dry-run outputs already differ		2026-09-16T22:24:33Z
+112	OPEN	[quick-scan] test: runCollection health predicate asserted against an inline copy of itself (tautology)		2026-09-16T22:24:14Z
+111	OPEN	[quick-scan] fix: retailers-nightly parseArgs silently ignores typo'd flags; --slugs "" reports a healthy 0-slug night		2026-09-16T22:24:13Z
+110	OPEN	[quick-scan] fix: defaultImportSlug re-implements the validated parse loop with worse errors and zero test coverage (#93-critical path)		2026-09-16T22:24:11Z
+109	OPEN	[quick-scan] evaluate: delete production-dead createCrawlerBridge (+~130 lines) — its tested #69 surface is not what production uses		2026-09-16T22:24:10Z
+108	OPEN	[quick-scan] docs: foodstuffs-mobile.js header claims the caller owns pacing/retry — the client owns both		2026-09-16T22:32:07Z
+107	OPEN	[quick-scan] test hygiene: ceremonial asserts + leftover deliberation comments in foodstuffs-mobile.test.js		2026-09-16T22:22:32Z
+106	OPEN	[quick-scan] test pins String(undefined) token artifact in deals-cache token format		2026-09-16T22:22:31Z
+105	OPEN	[quick-scan] getProduct silently returns [] when appDb.getMatchesForProduct is missing — validate at factory time		2026-09-16T22:22:30Z
+104	OPEN	[quick-scan] CSRF origin check fails open on non-StatusError — URL-parse throw swallowed		2026-09-16T22:22:12Z
+103	OPEN	[quick-scan] evaluate: injectable clock for MobileFoodstuffsClient (5 Date.now sites; design rule promises a clock seam)		2026-09-16T22:22:09Z
+102	OPEN	[quick-scan] evaluate: consolidate _freshness envelope — 3 hand-built copies + shape drift with #projMeta		2026-09-16T22:22:08Z
+100	OPEN	[config-review] evaluate: inline route policy self-declares stale (verified_at 2026-09-13 + 86400s window) while waves are told to use it — recovery helper blocked 2026-09-17		2026-09-16T22:20:16Z
+99	OPEN	[collection] evaluate: fail the night when an ok slug's import appends 0 records (defensive gate gap)		2026-09-15T22:22:55Z
+> openrouter-deepseek-v4.1-flash · deepseek/deepseek-v4.1-flash
+Useful — the substantive findings already have tickets. Let me confirm their scope.
+[0m$ [0mcd /Users/server/Development/nz-grocery-prices
+echo "=== #134 ==="; gh issue view 134 --json number,title,body -q '.title, .body' 2>&1 | head -30
+echo; echo "=== #104 ==="; gh issue view 104 --json number,title,body -q '.title, .body' 2>&1 | head -20
+=== #134 ===
+[retailers/server] evaluate: createStaticFallback re-derives the URL from the Host header it was already handed
+Provenance: 2026-09-23-1010 attempt-2 wave, found while implementing #131 (1b91fc3). Speculative — evaluate whether this is worth doing; implementation is explicitly NOT the todo.
+
+## Observation
+
+`createStaticFallback` returns `(req, res, pathname, requestId) => ...` — the router already parsed the request URL and hands the pathname in (src/server/server.js:279 hands `pathname` derived from the one guarded `requestUrl(req)` parse). The fallback then immediately rebuilds `new URL(req.url, `http://${req.headers.host}`)` (src/app/server.js:170-181, now guarded post-1b91fc3) only to recover `url.pathname`, which differs from the handed `pathname` solely by trailing-slash stripping, and decodes it.
+
+## Why it matters (if real)
+
+The duplicate Host-derived parse is the entire reason the fallback needed its own #94-family Host guard at all; reusing the handed pathname would delete the second parse and the guard together (one source of identity, duplication-is-the-enemy). Edge to check before any change: trailing-slash and proxy absolute-form `req.url` behavior vs the handed pathname.
+
+## Decision question
+
+Evaluate whether the simplification is worth the behavioral-edge audit. If adopted, the 1b91fc3 fallback guard becomes dead code and should be removed in the same change.
+
+=== #104 ===
+[quick-scan] CSRF origin check fails open on non-StatusError — URL-parse throw swallowed
+LOW (quick-scan 2026-09-17, server packet). server.js:214-216: the catch rethrows only StatusError, so `new URL(garbageOrigin)` throwing is swallowed and the request is treated as same-origin. Browser exploitability ~nil (browsers send valid Origins), but the blanket swallow also hides future logic errors — narrow the catch to the URL parse. Worth exploring.
+> openrouter-deepseek-v4.1-flash · deepseek/deepseek-v4.1-flash
+[0m$ [0mcd /Users/server/Development/nz-grocery-prices
+grep -n "this.#fallback(req" src/server/server.js
+grep -n "pathname = url.pathname" src/server/server.js
+290:          return this.#fallback(req, res, pathname, requestId);
+264:      const pathname = url.pathname.replace(/\/+$/, '') || '/';
+> openrouter-deepseek-v4.1-flash · deepseek/deepseek-v4.1-flash
+Read-only hostile review of `1b91fc3` complete: no Host value still reaches a 500, both new tests genuinely fail against the parent, valid-request behavior is unchanged, and the commit touches only its three files. Every substantive nit is already ticketed (`#104`, `#134`).
+
+## (1) Can a Host still 500 or bypass the 400 guard? — No
+
+The guard is the *only* base-URL construction in the server loop, and it wraps it unconditionally:
+
+- `src/server/server.js:75-80` — `requestUrl()` try/catch → `StatusError(400,'BAD_REQUEST',…)`
+- `src/server/server.js:263` — sole call site
+- `src/app/server.js:169-179` — fallback's inline twin
+
+The absolute-form worry is closed by spec ordering: `new URL(input, base)` parses `base` **first**, so a malformed Host throws before `req.url` is even considered. The fallback's guard also catches `req.url`-malformed targets. Downstream only reads `url.pathname` / `url.searchParams`, neither of which throws.
+
+Empirically, a raw-socket battery through the real `Server` produced **zero 500s**:
+
+| Host | Result |
+|---|---|
+| `exa mple.com` | 400 |
+| `127.0.0.1:99999` / `:65536` / `:abc` / `:-1` / `:0x50` | 400 |
+| `[::1` (unbalanced), `[]`, `[v1.x]`, `[fe80::1%25eth0]` | 400 |
+| `exa%20mple.com`, `%`, NUL byte, obs-fold, `:8080`, `@`, `a.com, b.com` | 400 |
+| `http://evil.com/style.css` + malformed Host header (absolute-form) | 400 |
+| `http://exa%20mple.com/style.css` (bad target) | 400 |
+
+Parseable-but-odd hosts (`user:pass@host`, `exa#mple.com`, `http://evil`, `exa\tmple.com`, 5000-char, `[::ffff:1.2.3.4]`) return 200 — same as pre-fix, and harmless because Host is never used for routing. Duplicate Host headers: Node/llhttp surfaces only the first (`Host: ok.com` + `Host: exa mple.com` → 200), pre-existing parser behavior, not a regression. No bypass to 500 exists.
+
+## (2) Do the new tests fail against the parent? — Yes, genuinely
+
+Ran the two new tests against an extracted `1b91fc3~1` tree (`git archive` into the approved temp dir):
+
+```
+✖ answers 400 for a malformed Host header on the request loop  →  500 !== 400
+   (server log: "GET /style.css 500"; fallback: "[static] Error: Invalid URL")
+✖ static fallback answers 400 for a malformed Host header       →  500 !== 400
+```
+
+Against the fixed tree the same file is `tests 28 / pass 28 / fail 0`, matching the commit message. Both are real regression pins, not tautologies.
+
+## (3) Does the guard change valid behavior? — No
+
+The diff is try/catch-only around identical expressions (parent `1b91fc3~1:src/server/server.js:252` → `requestUrl` at `:263`). Verified 200 through the real loop for: `/`, `/style.css`, `/deals/` (trailing slash), HTTP/1.0 with no Host, empty `Host:`, and absolute-form proxy requests. Missing Host still falls through `|| 'localhost'`; trailing-slash normalization at `:264` is untouched.
+
+## (4) Scope — clean
+
+`git show 1b91fc3 --name-only` = `src/app/server.js`, `src/server/server.js`, `test/server/server-static.test.js` only. `git diff 1b91fc3~1 1b91fc3 -- retailers/_lib/ test/retailers/` is empty. The six foreign dirty files remain uncommitted and untouched.
+
+## Minor notes (all already tracked)
+
+- **M1/M2 — fallback re-derives the Host URL; its guard is dead code in production.** `src/app/server.js:172` rebuilds the URL the router already parsed (`src/server/server.js:263-264`, fallback dispatch `:290`), so a malformed Host is 400'd by the outer loop before the fallback runs; the fallback branch is only reachable when driven directly. Tracked by **#134** (raised during this same wave, explicitly notes the guard becomes dead code if the re-derivation is removed).
+- **M3 — message misattribution.** `src/server/server.js:79` says "Malformed Host header" even when the throw came from a malformed absolute-form `req.url`. Cosmetic; untracked (too small for its own ticket — fold into #131 if desired).
+- **M4 — pre-existing, out of scope.** `src/server/server.js:234,245` swallows the `new URL(origin)` `TypeError`, so a malformed Origin silently skips CSRF rejection (`POST` + `Origin: http://exa mple.com` → 200; `Origin: http://evil.com` → 403). No 500 and no net security change (omitting Origin already bypasses). Tracked by **#104**.
+
+Process: **#131 remains OPEN** despite the commit's "fixes #131" — likely awaiting this review/close step; worth closing on adoption.
+
+**MINOR**

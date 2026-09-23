@@ -56,9 +56,15 @@ The scheduled prompt carries only the job tag (e.g.
   time (`YYYY-MM-DD-HHMM`).
 - `attempt` — `1` unless this run is a recovery/retry of an earlier attempt.
 - Out-of-slot firing (the wall clock disagrees with the tag's HHMM, e.g. the
-  1010 tag firing at 02:01 NZDT on 2026-09-23): keep the NAMED slot in the
+  1010 tag firing at 02:01 NZST on 2026-09-23 — NZDT only starts 2026-09-27):
+  keep the NAMED slot in the
   run_id and record the actual firing time in the body — wall-clock ids would
   break the daily date-dir sequence the silent-skip check below relies on.
+- A slot that fires more than once on its date (e.g. 2026-09-23: an 02:01
+  early fire plus the on-time 10:10 fire) is ONE run_id with attempt-N:
+  every firing after the first appends a new attempt section to the same
+  date dir — never a second run_id, never a rewrite of a prior attempt's
+  section. Dispatcher-side evidence for the pattern: #135.
 
 Record the derivation in the body ("Run identity:" line) so drift between
 schedulers is visible. If a future scheduler starts injecting these fields,

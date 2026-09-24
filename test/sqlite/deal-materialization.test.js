@@ -1,8 +1,12 @@
-// Parity test for deal-signal pre-materialization (DECISIONLOG 2026-09-06):
-// the signals the rebuild stores in deal_signals MUST match what the runtime
-// analytics produce for the same data with the same parameter set. The
-// "expected" side below mirrors src/server/handlers/public.js listDeals
-// exactly (observation query + calculateSales/calculateOngoingSales + filters).
+// Deal-signal pre-materialization test (DECISIONLOG 2026-09-06). What this
+// actually verifies: (1) round-trip fidelity — the rows the rebuild stores
+// in deal_signals match the materializer's own shaping of the same fixture,
+// read back through the projection; (2) the hardcoded fixture anchors pin
+// concrete signal values. It is NOT a runtime-parity check: since e58303b
+// the /api/deals path serves the materialized rows directly and runs no
+// analytics, so there is no independent runtime side left. The expected
+// side consumes DEAL_SIGNAL_PARAMS exactly like the materializer, so the
+// params pin below is what actually stops silent parameter drift.
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -18,6 +22,24 @@ import { DEAL_SIGNALS_CALC_VERSION, DEAL_SIGNAL_PARAMS } from '../../src/sqlite/
 
 const DAY = 24 * 60 * 60 * 1000;
 const daysAgoIso = (n) => new Date(Date.now() - n * DAY).toISOString();
+
+// The pin the header comment in deal-materialization.js promises. The parity
+// expectations above consume DEAL_SIGNAL_PARAMS on both sides, so param drift
+// alone passes every parity assert — this literal object is the actual pin:
+// changing DEAL_SIGNAL_PARAMS means changing this object in the same commit
+// AND bumping DEAL_SIGNALS_CALC_VERSION so published DBs advertise the new
+// semantics (#139).
+test('DEAL_SIGNAL_PARAMS are pinned; changing them requires a calc-version bump', () => {
+  assert.deepEqual(DEAL_SIGNAL_PARAMS, {
+    windowDays: 90,
+    freshWithinDays: 7,
+    baselineDays: 90,
+    minSamples: 3,
+    minDropPercent: 0,
+    pricePolicy: 'public',
+  });
+  assert.equal(DEAL_SIGNALS_CALC_VERSION, '1');
+});
 
 function fixtureRecords() {
   return [
@@ -82,7 +104,7 @@ function storedSignals(db) {
   })).sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
 }
 
-test('rebuild-materialized deal_signals match runtime analytics output', () => {
+test('rebuild-materialized deal_signals round-trip the materializer shaping (fixture-anchored)', () => {
   const dir = mkdtempSync(join(tmpdir(), 'dealmat-'));
   const jsonl = join(dir, 'a.jsonl');
   const dbPath = join(dir, 'prices.db');

@@ -1,0 +1,17 @@
+quick-scan packet (READ-ONLY) — nz-grocery-prices, 2026-09-26 wave.
+
+Hard exclusions (foreign uncommitted WIP — do not open, do not report on): retailers/_lib/estar-category.js, retailers/_lib/jsonld-pdp.js, retailers/_lib/magento-graphql.js, test/retailers/estar-category.test.js, test/retailers/jsonld-superliquor.test.js, test/retailers/magento-graphql.test.js, data/*.
+
+Repo nav first: AGENTS.md, docs/agent/project-map.md. Settled decisions: DECISIONLOG.md (deal-signals pre-materialization is settled — do not re-litigate), #118/#145/#146 own breadth-health pathology classes.
+
+Coordinator already covered (do NOT duplicate): health predicates of scripts/freshchoice-breadth.js (lines ~640-690) and scripts/foodstuffs-mobile-breadth.js (lines ~990-1025), freshchoice manifest state, last night's health jsonl files.
+
+Your three focus packets (non-overlapping):
+
+1. NZDT JUMP READINESS (tomorrow 2026-09-27 NZDT starts): static check that tonight's collectors and gates derive NZ offsets per-instant. Read scripts/lib/nz-time-offset.js + its test (find it), and every usage in scripts/retailers-nightly.js, scripts/breadth-pilot-gate.js, scripts/breadth-pilot-nightly.sh, scripts/lib/collection-health.sh. Flag any hardcoded +12/+13, any date bucketing that assumes a fixed offset, and whether #143/#144 (the NZDT-READY scan tickets) left anything unimplemented: gh -R JavaGT/nz-grocery-prices issue view 143, view 144.
+
+2. BREADTH GATE STREAK SEMANTICS: scripts/breadth-pilot-gate.js — how does it parse data/logs/nz-grocery-breadth.health.jsonl? Last night the jsonl has TWO paknsave lines for one night (exit=1 circuit-open, then a 300s-cooldown retry exit=0). Which line wins, and would a night whose final line is a failure but earlier line healthy (or vice versa) be judged correctly? Also: after two per-store lines for the same store+night, does the streak math stay anchored to NZ dates per #138's rule? Evidence file:line.
+
+3. RECENT SRC/SERVER HOTSPOTS (last 2 weeks of git log, EXCLUDING the excluded files): 1b91fc3 (Host header 400), dab387b (percent-encoding 400), ddff13b (bodyCache eviction). Read the current code + adjacent tests for regressions, drift between test and behavior, or unhandled error paths at those seams. Also scripts/retailers-nightly.js 429 catch-up waves (8b0771b) — pacing seam per lesson 2026-09-14.
+
+Deliverable: write a ranked report (strength x leverage, file:line evidence, plus a "what I did not look at" section) to /Users/server/Development/nz-grocery-prices/artifacts/reports/2026-09-26-1010-quick-scan.md. Then return a receipt <=1000 chars: status, findings count by severity, report path. Edit NOTHING.

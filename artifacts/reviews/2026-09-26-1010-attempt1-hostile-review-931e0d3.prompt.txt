@@ -1,0 +1,13 @@
+Hostile review (read-only) of commit 931e0d3 in /Users/server/Development/nz-grocery-prices.
+
+Context: 931e0d3 "test(sqlite): enforce the DEAL_SIGNAL_PARAMS pin" was landed for tickets #139 (enforce the deal-signals parameter pin) and #141 (parity-test honesty reword). Acceptance criteria are in gh issues JavaGT/nz-grocery-prices#139 and #141 comment threads (read them with: gh -R JavaGT/nz-grocery-prices issue view 139 --comments). The pin contract: src/sqlite/deal-materialization.js must keep reusing src/analytics.js with the pinned DEAL_SIGNAL_PARAMS parameter set (see test/sqlite/deal-materialization.test.js).
+
+Your job — try to break it:
+1. Does the test ACTUALLY enforce the pinned parameter set (the deepEqual literal), or can analytics params drift while the test still passes? Name any escape hatch with file:line.
+2. Does the calc-version tripwire actually trip on a parameter change, or only on an unrelated version bump? Trace the real code path (src/analytics.js, src/sqlite/deal-materialization.js) — do not trust test names.
+3. Test honesty: is anything verified only through mocks/stubs where the real seam should be used? Is the new header comment honest about what the test does and does not cover (#141's reword half)?
+4. Run the focused check yourself: node --test test/sqlite/deal-materialization.test.js (from the repo root). Report pass/fail. Do NOT run npm test or any live collection command.
+
+Rules: READ-ONLY — edit nothing. Evidence as file:line. Verdict exactly one of: BLOCK / FIX-FIRST / MINOR / APPROVED, followed by your evidence. Ignore uncommitted foreign WIP in retailers/_lib/estar-category.js, retailers/_lib/jsonld-pdp.js, retailers/_lib/magento-graphql.js and their tests — review only committed state (use git show 931e0d3 and committed files).
+
+Write your full report to /Users/server/Development/nz-grocery-prices/artifacts/reviews/2026-09-26-1010-attempt1-hostile-review-931e0d3.md and end your final message with the verdict line.

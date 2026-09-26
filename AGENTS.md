@@ -166,10 +166,21 @@ layer, and do not mistake "the app shows zero deals" for "the app has no data".
 - **Tech has no unit prices at all** and no `measure`. A mixed list
   (bread, drill, shampoo) has incomparable units; unit price is a column and an
   explicit sort key, never the hero figure.
-- **Cross-retailer identity barely exists.** Only 616 GTINs are shared across
-  more than one retailer (3.3% of 18,492), and `app.db.product_match_pairs` is
-  **0 rows**. "The same item at 4 chains" is a 3% case, not the norm. Fuzzy
-  matches are candidates and are never shown as confirmed.
+- **Cross-retailer identity is essentially absent in the projection.** Of
+  38,348 products, only **54 names appear in 2 or more retailer contexts and
+  ZERO appear in all four**. `app.db.product_match_pairs` is **0 rows**. Do not
+  design for "the same item at 4 chains" — it is a 0% case. (An earlier draft of
+  this file claimed 3%; that came from counting GTINs shared across the raw
+  archive, which is not the same as products co-occurring in the projection.
+  Corrected 2026-09-27 by pilot lane 09.)
+- **`findSourceIdMatches` is doubly dead.** `products.source_id` is **0 of
+  38,348** populated (the projection reads a key the archive never writes), and
+  the gate at `src/matching/matcher.js:97` only admits `paknsave`/`newworld`
+  while the live corpus carries `foodstuffs` (15,646), `woolworths` (18,044),
+  `freshchoice` (3,559), `warehouse` (1,099). `auto_source_id` can never fire.
+  `gtin` is populated on 19,043 products, so GTIN is the only live match path
+  (615 confirmed pairs). Fuzzy matches are candidates and are never shown as
+  confirmed.
 - **`app.db` is empty** — 0 users, 0 watchlist entries, 0 saved searches, 0
   match pairs. Organisational debates about migrating user data are moot; do
   not build for a migration that has nothing to migrate.

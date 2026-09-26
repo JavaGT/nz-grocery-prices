@@ -225,13 +225,31 @@ function createStaticFallback(publicDir, logger, { immutableAssets = false } = {
   };
 }
 
+// Prefer the breadth projection when it has been built (see
+// docs/agent/project-map.md). prices.db still points at the old July
+// prices.jsonl, whose observations are older than DEAL_SIGNAL_PARAMS'
+// freshWithinDays: 7, so it materialises zero deal_signals and the UI renders
+// no deals at all. Same prefer-then-fallback shape as publicDir in
+// createAppServer. PRICES_DB still wins so a caller can pin either one.
+//
+// Exported so the choice is testable directly rather than asserted against a
+// copy of itself (see test/app/projection-selection.test.js).
+function resolveProjectionPath(env = process.env, dataDir = DATA_DIR) {
+  if (env.PRICES_DB) return env.PRICES_DB;
+  const breadth = join(dataDir, 'prices-breadth.db');
+  if (existsSync(breadth)) return breadth;
+  return join(dataDir, 'prices.db');
+}
+
 function createAppServer() {
   // Prefer the content-hashed build output (tools/build-assets.js -> npm run
   // build:assets) when it has been generated; fall back to public/ for dev.
   const distDir = join(HERE, '..', '..', 'public-dist');
   const publicDir = existsSync(distDir) ? distDir : join(HERE, '..', '..', 'public');
   const immutableAssets = publicDir === distDir;
-  const pricesDbPath = process.env.PRICES_DB || join(DATA_DIR, 'prices.db');
+  // Prefer the breadth projection when it has been built; see
+  // resolveProjectionPath above and docs/agent/project-map.md.
+  const pricesDbPath = resolveProjectionPath();
   const appDbPath = process.env.APP_DB || join(DATA_DIR, 'app.db');
   const jsonlPath = process.env.JSONL_PATH || join(DATA_DIR, 'prices.jsonl');
 
@@ -331,4 +349,4 @@ if (isMain) {
   main();
 }
 
-export { createAppServer, main, createStaticFallback };
+export { createAppServer, main, createStaticFallback, resolveProjectionPath };

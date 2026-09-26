@@ -8,13 +8,161 @@ dependencies, `node:test`. **Node 26.3.1+** for the app server / SQLite; Node
 
 1. Read this file.
 2. Read `docs/agent/project-map.md` — structure and ownership boundaries.
-3. Read `docs/agent/command-map.md` — install/build/test/run commands.
-4. Read `docs/agent/verification.md` — required checks and test seams.
-5. Skim `HANDOFF.md` for gotchas. Its status snapshot is dated — for actual
+3. Read the **Product identity** section below — the visual identity and
+   feature set every UI change is measured against.
+4. Read `docs/agent/command-map.md` — install/build/test/run commands.
+5. Read `docs/agent/verification.md` — required checks and test seams.
+6. Skim `HANDOFF.md` for gotchas. Its status snapshot is dated — for actual
    current state read the newest `artifacts/automation-receipts/<date>/`
    receipt and `gh -R JavaGT/nz-grocery-prices issue list --state open`
    (HANDOFF has listed closed tickets as open before, e.g. #53 on 09-15).
-6. For architecture decisions, read `DECISIONLOG.md`.
+7. For architecture decisions, read `DECISIONLOG.md`.
+
+## Product identity — the visual identity and feature set
+
+This section is the design contract. Every UI change is measured against it.
+It was settled from seven independent analyses (DeepSeek v4.1 Flash, MiMo 2.6
+Flash, Space Bunny, Luna, Grok 4.7) cross-examined against the real archives.
+When a number below is load-bearing, it was measured, not estimated.
+
+### The product in one sentence
+
+**The price's own record, checked against the retailer's own claim.** A deal
+with no history is the retailer's sentence. A deal checked against 18 days of
+observations is the product. Nothing else in NZ does this — price-comparison
+sites can show what a price *is now*, never whether a discount is a lie.
+
+### Metaphor: the ledger
+
+Ink on paper. Ruled rows. Tabular figures that line up in a column so a reader
+can scan forty of them and trust the alignment. The record — not the product,
+not the retailer, not the discount badge — is the hero.
+
+- **Ledger (surface 1, primary).** Ruled tabular rows, monospace figures,
+  serif nameplate. This is the app's face.
+- **Watchtower (folded into Ledger, not a mode).** Every row carries its own
+  evidence: observed-at, observation count, time span, and a verdict that may
+  legitimately be "insufficient data". Confidence is a column, never a global
+  banner.
+- **Market (surface 2).** Image-forward product cards for browsing the
+  497-retailer catalogue. Same records, different arrangement. Never a second
+  app, never a second price grammar.
+- **Basket is a MODE on the Ledger** — a store-scoped selection of Ledger rows
+  plus quantity and a running total. Not a third top-level surface.
+
+### The data is not what the projection says
+
+The live projection reads an old July archive (3 days history, 72 days stale,
+`deal_signals` empty, **zero** deals rendered). The real corpus is on disk and
+unprojected. Measured 2026-09-26:
+
+| | Grocery (breadth) | Tech / general (497 retailers) |
+|---|---|---|
+| Offers | 100,642 | 200,769 |
+| Distinct products | 38,345 | 186,447 |
+| Observed | **27 Aug – 25 Sep** (current) | 12 – 25 Sep |
+| Products with images | 43,912 | ~97% |
+| `price.regularCents` | 100% | 100% |
+| Genuine discounts | 27,222 (27.1%) | **33,559 — more than grocery** |
+| Products with >1 observation | 65.4% | **5% (87% are singletons)** |
+| Median span (multi-obs) | 18 days | 14 days |
+| Real unit prices | 42,599 (**Woolworths only**) | **0** |
+| `regularCents` moved over the window | **27.6%** | 2.6% |
+
+Both domains have real discounts. Grocery is the **history** corpus; tech is
+the **images and volume** corpus. Neither is "the deal domain".
+
+### The price model — three separate figures, never conflated
+
+`data.promotion` is a typed, self-describing record and is the retailer's own
+claim. The scalar price model throws it away. Do not re-derive by subtraction
+what the archive already states.
+
+1. **Pay price** — what you can actually pay *given a stated entitlement*.
+   `memberCents` is set on 2,913 grocery offers, **all** `memberOnly: true`,
+   and **none** of them also carry a promo. A non-member pays `regularCents`.
+   This mirrors the existing `DEAL_SIGNAL_PARAMS.pricePolicy` and
+   `selectEffectivePrice()` in `src/analytics.js` — extend those, don't
+   reimplement.
+2. **The retailer's claim** — quote `promotion.type` (`SPECIAL`,
+   `MEMBER_PRICE`, `MULTIBUY`) and `promotion.savePercent` verbatim. 27,222
+   grocery and 33,342 tech offers carry `saveCents`/`savePercent`.
+3. **The record verdict** — computed from the observed series, carrying its own
+   confidence.
+
+**Never label `regularCents` "Shelf".** It moves within the window for 27.6%
+of grocery products, so it is not a stable reference price.
+
+**Never key a discount off "promoCents exists".** 40,592 grocery offers carry
+that key; only 24,309 are a real discount. The test is
+`promoCents < regularCents`.
+
+### Honesty rules (these are the product)
+
+- **"Insufficient data" is a verdict, not an error state.** With one
+  observation the app says it cannot tell you whether a sale is real. An app
+  that admits ignorance on most rows is believed on the ones where it speaks.
+- **No trend arrow on a single observation.** One point is not a trend.
+- **Freshness is AGE, never coverage.** "5/5 stores with data" is not
+  freshness. State the date and the age.
+- **Watch the 30-day formatter cliff.** `formatRelativeTime` in
+  `public/utils/format.js` returns `${days}d ago` only under 30 days, then
+  silently degrades to a bare `Jul 16, 2026`. The banner currently gets *worse*
+  exactly when it matters most. Reuse `freshnessLevel()` (same file) rather
+  than re-deriving a threshold.
+- **Never fabricate a was-price.** If there is no typed promotion, there is no
+  struck-through figure — an em-dash, no number.
+- **Flagged ≠ removed.** Implausible discounts are labelled and kept.
+- **Colour is never the only signal.** Every state carries a glyph, a word, and
+  a position as well as a hue.
+- **Domain is a facet, not a fork** — one search, one watchlist, one
+  saved-search set. But the facet **vocabulary swaps**: grocery is 4 brands × 6
+  store contexts, tech is 497 shops with brand/stock tag categories. A single
+  untyped retailer or category filter is a bug, and a saved search must
+  re-bind its facets on recall.
+
+### Palette and type
+
+Warm light is the primary identity; honour `prefers-color-scheme` for the dark
+palette. Warm paper, deep ink, one accent for *verified*, amber for *stale or
+uncertain*, berry for *flagged*. Figures are monospace and tabular so columns
+align; display type is a serif nameplate. Colour meanings are fixed and must
+read the same in both themes.
+
+### Sequencing — read this before starting any UI work
+
+`scripts/build-db.js --file <jsonl> --output <db>` already ingests this v2
+format, and it already refuses to write to `app.db`. Projecting the breadth
+archive is a **wiring task, not a milestone** — but the deal layer cannot
+render until it is done, because `DEAL_SIGNAL_PARAMS` requires
+`freshWithinDays: 7` against 72-day-old data and correctly produces zero rows.
+
+The record/history layer (Ledger table, confidence readout, unit-price column)
+renders against data already on disk. Do not starve it waiting on the deal
+layer, and do not mistake "the app shows zero deals" for "the app has no data".
+
+### Known data traps
+
+- **Unit price is Woolworths-only.** `comparative.measure` is populated for
+  42,599 Woolworths offers and **0** FreshChoice / New World / Warehouse
+  offers. **6,177 `comparative.display` values are garbage** (`"$0.00 / null"`).
+  Never sort on unit price without dropping the garbage and pinning the
+  unrankable rows below.
+- **Tech has no unit prices at all** and no `measure`. A mixed list
+  (bread, drill, shampoo) has incomparable units; unit price is a column and an
+  explicit sort key, never the hero figure.
+- **Cross-retailer identity barely exists.** Only 616 GTINs are shared across
+  more than one retailer (3.3% of 18,492), and `app.db.product_match_pairs` is
+  **0 rows**. "The same item at 4 chains" is a 3% case, not the norm. Fuzzy
+  matches are candidates and are never shown as confirmed.
+- **`app.db` is empty** — 0 users, 0 watchlist entries, 0 saved searches, 0
+  match pairs. Organisational debates about migrating user data are moot; do
+  not build for a migration that has nothing to migrate.
+- **Per-retailer windows differ.** FreshChoice ends 09-23, Woolworths starts
+  09-02, The Warehouse is 1,790 offers total. Only New World spans the full
+  month. Never present the union as if it were one window.
+- **This is a single-user, local-first app.** The primary question is "what
+  makes the owner open this tomorrow", not "what does this scale to".
 
 ## Default workflow
 
@@ -63,6 +211,13 @@ dependencies, `node:test`. **Node 26.3.1+** for the app server / SQLite; Node
   match truth = `app.db.product_match_pairs`.
 - **Warehouse adapter uses `curl` via `execFile`** (anti-bot TLS fingerprint),
   never shell strings. Don't switch to shell-string execution.
+- **Never discard `data.promotion`.** The typed promotion record
+  (`type`, `memberOnly`, `saveCents`, `savePercent`, multibuy `threshold`) is
+  the retailer's own claim and is present on 43,505 grocery and 33,353 tech
+  offers. Re-deriving a discount by subtracting prices throws it away and gets
+  member pricing wrong. See the price model in Product identity.
+- **Never label `regularCents` "Shelf".** It moves within a single month for
+  27.6% of grocery products; it is not a stable reference price.
 
 ## Design rules
 

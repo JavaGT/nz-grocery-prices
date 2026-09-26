@@ -53,11 +53,17 @@ docs/apis/             upstream API docs for every scraper surface (index: docs/
 test/                  mirrors src/ structure (see verification.md)
 artifacts/             committed automation receipts (see docs/agent/automation-receipts.md)
 data/                  gitignored: prices.jsonl, prices.db, app.db, collection-health.jsonl
-  breadth-pilot-*.jsonl  grocery "breadth" campaign (fc/nw/tw/ww) — 100,642
-                        offers, 38,345 products, 27 Aug–25 Sep, 43,912 with
-                        images. CURRENT CORPUS, but NOT projected: prices.db
-                        still reads the old July prices.jsonl. Project with
+  breadth-pilot-*.jsonl  grocery "breadth" campaign (fc/nw/tw/ww) — the
+                        CURRENT corpus, 27 Aug–26 Sep. Union them with
+                        `cat data/breadth-pilot-{fc,nw,tw,ww}.jsonl >
+                        data/breadth-union.jsonl` (144,676 records) and
+                        project with
                         `node scripts/build-db.js --file <path> --output <db>`.
+  prices-breadth.db     projection OF the breadth union (built 2026-09-27,
+                        0 errors): 100,648 offers, 38,348 products, 15,646
+                        with images, 11,645 deal_signals. The app does NOT
+                        open this yet — prices.db still points at the old
+                        July prices.jsonl, so the UI renders zero deals.
   non-grocery.jsonl      497-retailer general merchandise — 200,769 offers,
                         186,447 products, ~97% with images, no unit prices,
                         87% single-observation. Also NOT projected, no UI.

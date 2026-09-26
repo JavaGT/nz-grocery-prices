@@ -50,27 +50,38 @@ not the retailer, not the discount badge — is the hero.
 - **Basket is a MODE on the Ledger** — a store-scoped selection of Ledger rows
   plus quantity and a running total. Not a third top-level surface.
 
-### The data is not what the projection says
+### The data is not what the default projection says
 
-The live projection reads an old July archive (3 days history, 72 days stale,
-`deal_signals` empty, **zero** deals rendered). The real corpus is on disk and
-unprojected. Measured 2026-09-26:
+`data/prices.db` (the default the server opens) still reads an old July
+archive: 3 days of history, 72 days stale, `deal_signals` **empty**, and
+**zero deals rendered**. The real corpus is the breadth archive.
 
-| | Grocery (breadth) | Tech / general (497 retailers) |
+**`data/prices-breadth.db` is now built from it** (2026-09-27, 144,676 records,
+0 errors) and is the database the app should be reading. Measured from that
+projection:
+
+| | Grocery (breadth, projected) | Tech / general (497 retailers, still unprojected) |
 |---|---|---|
-| Offers | 100,642 | 200,769 |
-| Distinct products | 38,345 | 186,447 |
-| Observed | **27 Aug – 25 Sep** (current) | 12 – 25 Sep |
-| Products with images | 43,912 | ~97% |
+| Offers | 100,648 | 200,769 |
+| Distinct products | 38,348 | 186,447 |
+| Observed | **27 Aug – 26 Sep** (current) | 12 – 25 Sep |
+| Products with an image | **15,646 (40.8%)** | ~97% |
 | `price.regularCents` | 100% | 100% |
-| Genuine discounts | 27,222 (27.1%) | **33,559 — more than grocery** |
-| Products with >1 observation | 65.4% | **5% (87% are singletons)** |
+| Genuine discounts | 24,309 promo + 2,913 member = **27,222** | **33,559 — more than grocery** |
+| Products with >1 observation | **65.4%** (max depth 8) | **5% (87% are singletons)** |
 | Median span (multi-obs) | 18 days | 14 days |
-| Real unit prices | 42,599 (**Woolworths only**) | **0** |
+| `deal_signals` materialised | **11,645** | 0 (not projected) |
+| Signal mix | 5,661 advertised_only · 4,516 history_drop · 1,468 all_time_low | — |
+| Median / p90 drop among signals | 16.6% / 32.7% (max 64.3%) | — |
+| `comparative` unit price present | 92,489 (**Woolworths only**) | **0** |
 | `regularCents` moved over the window | **27.6%** | 2.6% |
 
 Both domains have real discounts. Grocery is the **history** corpus; tech is
 the **images and volume** corpus. Neither is "the deal domain".
+
+Note the product-level image count (15,646) is far below the product-*record*
+count you see in the raw jsonl (43,912 across all lanes) — records repeat per
+observation. Always count `distinct` products.
 
 ### The price model — three separate figures, never conflated
 
@@ -131,11 +142,15 @@ read the same in both themes.
 
 ### Sequencing — read this before starting any UI work
 
-`scripts/build-db.js --file <jsonl> --output <db>` already ingests this v2
-format, and it already refuses to write to `app.db`. Projecting the breadth
-archive is a **wiring task, not a milestone** — but the deal layer cannot
-render until it is done, because `DEAL_SIGNAL_PARAMS` requires
-`freshWithinDays: 7` against 72-day-old data and correctly produces zero rows.
+`scripts/build-db.js --file <jsonl> --output <db>` ingests this v2 format and
+already refuses to write to `app.db`. The breadth projection is **built** at
+`data/prices-breadth.db`; the remaining wiring is to make the app open it
+instead of the stale `data/prices.db`.
+
+If the app is still showing zero deals, that is a **wiring** problem, not a
+data problem. `DEAL_SIGNAL_PARAMS` requires `freshWithinDays: 7`, which is why
+the old July archive correctly materialised zero rows; the breadth projection
+materialises 11,645.
 
 The record/history layer (Ledger table, confidence readout, unit-price column)
 renders against data already on disk. Do not starve it waiting on the deal
@@ -145,7 +160,7 @@ layer, and do not mistake "the app shows zero deals" for "the app has no data".
 
 - **Unit price is Woolworths-only.** `comparative.measure` is populated for
   42,599 Woolworths offers and **0** FreshChoice / New World / Warehouse
-  offers. **6,177 `comparative.display` values are garbage** (`"$0.00 / null"`).
+  offers. **6,160 `comparative.display` values are garbage** (`"$0.00 / null"`).
   Never sort on unit price without dropping the garbage and pinning the
   unrankable rows below.
 - **Tech has no unit prices at all** and no `measure`. A mixed list

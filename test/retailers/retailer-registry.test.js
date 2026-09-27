@@ -36,10 +36,15 @@ test("every retailer folder exports a coherent RETAILER + createClient", async (
     assert.equal(typeof createClient, "function", `${folder}: missing createClient`);
 
     const client = createClient();
-    const store = client.getStore();
+    // #159: clean clients carry the descriptor as `client.store` (the single
+    // `onlineStore` source); the three files still under foreign WIP still
+    // expose `getStore()`. This resolves both until that lane lands.
+    const store = client.store ?? client.getStore?.();
+    assert.ok(store, `${folder}: client exposes neither store nor getStore()`);
     assert.equal(store.retailer, RETAILER.slug, `${folder}: client store retailer mismatch`);
     assert.equal(store.origin ?? client.origin, RETAILER.origin, `${folder}: client store origin mismatch`);
     assert.ok(String(store.id).startsWith(`${RETAILER.slug}:`), `${folder}: store id must be <slug>:<scope>`);
+    assert.ok(store.scopeId, `${folder}: store descriptor must carry scopeId`);
   }
 });
 

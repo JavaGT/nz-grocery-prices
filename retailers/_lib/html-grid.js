@@ -10,7 +10,7 @@
  * not code.
  */
 
-import { BROWSER_UA, getText } from "./http.js";
+import { BROWSER_UA, getText, onlineStore } from "./http.js";
 import { buildObservation, toCents } from "./observation.js";
 
 /** String.fromCodePoint throws RangeError above U+10FFFF; a garbled tile
@@ -169,20 +169,11 @@ export class HtmlGridClient {
     this.#fetch = options.fetch ?? globalThis.fetch;
     this.#timeout = options.timeout ?? 20000;
     this.#retry = options.retry;
+    this.store = onlineStore(this);
   }
   #fetch;
   #timeout;
   #retry;
-
-  getStore() {
-    return {
-      id: `${this.slug}:${this.scopeId}`,
-      retailer: this.slug,
-      scopeId: this.scopeId,
-      name: this.scopeName,
-      origin: this.origin,
-    };
-  }
 
   async listCategoryPage(category, page) {
     // "page" mode (Magento): /category?p=N
@@ -209,7 +200,7 @@ export class HtmlGridClient {
   }
 
   async collectProducts({ maxPages = 50, observedAt } = {}) {
-    const store = this.getStore();
+    const store = this.store;
     const seen = new Map(); // tile id -> { tile, category label }
     for (const category of this.categories) {
       const label = decodeEntities(

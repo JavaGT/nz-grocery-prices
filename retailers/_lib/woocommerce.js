@@ -7,7 +7,7 @@
  * sale items carry both regular and sale prices.
  */
 
-import { getJson } from "./http.js";
+import { getJson, onlineStore } from "./http.js";
 import { buildObservation, minorUnitsToCents } from "./observation.js";
 
 /**
@@ -69,20 +69,11 @@ export class WooStoreClient {
     this.#fetch = options.fetch ?? globalThis.fetch;
     this.#timeout = options.timeout ?? 25000;
     this.#retry = options.retry;
+    this.store = onlineStore(this);
   }
   #fetch;
   #timeout;
   #retry;
-
-  getStore() {
-    return {
-      id: `${this.slug}:${this.scopeId}`,
-      retailer: this.slug,
-      scopeId: this.scopeId,
-      name: this.scopeName,
-      origin: this.origin,
-    };
-  }
 
   async listProducts({ page = 1, perPage = this.pageSize, category } = {}) {
     const url = new URL(`${this.origin}${this.apiPath}`);
@@ -100,7 +91,7 @@ export class WooStoreClient {
 
   /** Walk pages until a short/empty page; dedupe by product id. */
   async collectProducts({ maxPages = 20, observedAt } = {}) {
-    const store = this.getStore();
+    const store = this.store;
     const seen = new Set();
     const observations = [];
     for (let page = 1; page <= maxPages; page += 1) {

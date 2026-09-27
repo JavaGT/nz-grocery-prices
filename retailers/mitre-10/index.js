@@ -10,7 +10,7 @@
  * Verified live 2026-09-06 (see README.md).
  */
 
-import { getJson, getText } from "../_lib/http.js";
+import { getJson, getText, onlineStore } from "../_lib/http.js";
 import { buildObservation, toCents } from "../_lib/observation.js";
 
 export const RETAILER = {
@@ -49,8 +49,10 @@ function priceCents(price) {
   return cents === undefined ? undefined : cents;
 }
 
-/** Pure: map an OCC product detail payload to an observation spec. */
-export function mapDetail(detail) {
+/** Pure: map an OCC product detail payload to an observation spec. `store`
+ * is the client's single store descriptor (#159) — `scopeId` is read from it
+ * rather than hardcoded so a non-default scope cannot be silently dropped. */
+export function mapDetail(detail, store) {
   const currentCents = priceCents(detail?.price);
   if (!detail?.code || !detail?.name || currentCents === undefined) return undefined;
   const regular = priceCents(detail?.regularPrice);
@@ -59,10 +61,10 @@ export function mapDetail(detail) {
     ? `${OCC_ORIGIN}${detail.images[0].url}`
     : undefined;
   return {
-    slug: RETAILER.slug,
-    storeId: "online",
-    storeName: "Mitre 10 Online",
-    origin: RETAILER.origin,
+    slug: store.retailer,
+    storeId: store.scopeId,
+    storeName: store.name,
+    origin: store.origin,
     retailerProductId: String(detail.code),
     url: `${RETAILER.origin}${detail.canonicalUrl ?? detail.url ?? `/p/${detail.code}`}`,
     name: detail.name,
@@ -95,24 +97,20 @@ export async function fetchProductDetail(code, options = {}) {
 
 export class Mitre10Client {
   constructor(options = {}) {
+    this.slug = options.slug ?? RETAILER.slug;
+    this.origin = options.origin ?? RETAILER.origin;
+    this.scopeId = options.scopeId ?? "online";
+    this.scopeName = options.scopeName ?? "Mitre 10 Online";
     this.userAgent = options.userAgent;
     this.headers = options.headers;
     this.#fetch = options.fetch ?? globalThis.fetch;
     this.#timeout = options.timeout ?? 25000;
     this.#retry = options.retry;
+    this.store = onlineStore(this);
   }
   #fetch;
   #timeout;
   #retry;
-
-  getStore() {
-    return {
-      id: `${RETAILER.slug}:online`,
-      retailer: RETAILER.slug,
-      name: "Mitre 10 Online",
-      origin: RETAILER.origin,
-    };
-  }
 
   /**
    * Collect by walking sitemap shards and fetching each product's OCC
@@ -121,6 +119,7 @@ export class Mitre10Client {
    * product detail requests (the real cost — one request per product).
    */
   async collectProducts({ maxPages = 1, pageSize = 200, observedAt } = {}) {
+    const store = this.store;
     const shards = (await listShardUrls({ fetch: this.#fetch, timeout: this.#timeout })).slice(0, maxPages);
     const observations = [];
     let fetched = 0;
@@ -142,7 +141,7 @@ export class Mitre10Client {
           timeout: this.#timeout,
           retry: this.#retry,
         });
-        const spec = mapDetail(detail);
+        const spec = mapDetail(detail, store);
         const observation = spec
           ? buildObservation({ ...spec, observedAt })
           : undefined;

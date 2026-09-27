@@ -9,7 +9,7 @@
  * mapping is a per-retailer `mapHit(hit)` returning buildObservation specs.
  */
 
-import { getJson } from "./http.js";
+import { getJson, onlineStore } from "./http.js";
 import { buildObservation } from "./observation.js";
 
 export function parseAlgoliaHits(json) {
@@ -71,20 +71,11 @@ export class AlgoliaSearchClient {
     this.#fetch = options.fetch ?? globalThis.fetch;
     this.#timeout = options.timeout ?? 20000;
     this.#retry = options.retry;
+    this.store = onlineStore(this);
   }
   #fetch;
   #timeout;
   #retry;
-
-  getStore() {
-    return {
-      id: `${this.slug}:${this.scopeId}`,
-      retailer: this.slug,
-      scopeId: this.scopeId,
-      name: this.scopeName,
-      origin: this.origin,
-    };
-  }
 
   #endpoint() {
     return new URL(`https://${this.appId.toLowerCase()}-dsn.algolia.net/1/indexes/${encodeURIComponent(this.indexName)}`);
@@ -119,7 +110,7 @@ export class AlgoliaSearchClient {
    * walk ends after a few consecutive empty slices past the highest id seen.
    */
   async collectProducts({ maxPages = Number.POSITIVE_INFINITY, observedAt } = {}) {
-    const store = this.getStore();
+    const store = this.store;
     const all = [];
     if (this.sliceAttribute) {
       const step = this.sliceStep ?? 500;

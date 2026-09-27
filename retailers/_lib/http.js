@@ -59,7 +59,12 @@ export function shouldPace(options) {
   return options.fetch === undefined || options.fetch === globalThis.fetch;
 }
 
-export function assertOk(response, operation) {
+/**
+ * Internal only (#159): used by `getJson`/`getText` below, never imported by
+ * a client. Kept un-exported so the pacing seam does not advertise a public
+ * helper with no callers.
+ */
+function assertOk(response, operation) {
   if (response.ok) return response;
   throw new Error(`${operation} failed: ${response.status} ${response.statusText}`);
 }
@@ -125,26 +130,24 @@ export async function getText(url, options = {}) {
 }
 
 /**
- * Walk numeric pages until `isDone(result)` is true or `maxPages` is hit.
- * `fetchPage(page)` returns one awaited page result; `onPage(result)` may
- * collect it. The walker never swallows fetch errors.
+ * The single store-descriptor authority for the campaign (#159).
+ *
+ * Every client derives its store scope here so `scopeId` cannot be silently
+ * dropped by a hand-rolled copy: `id` is `"{slug}:{scopeId}"`, and mappers
+ * read `store.scopeId` to populate `storeId` on the observation. Callers may
+ * pass the client itself (`onlineStore(client)`) because a campaign client
+ * exposes `slug`, `scopeId`, `scopeName`, `origin` and `region`.
+ *
+ * `region` is an optional store field supported by `buildObservation`
+ * (observation.js:119) and carried by the foodstuffs/warehouse adapters; no
+ * campaign retailer sets it today. It lives here once rather than duplicated
+ * into shopify's copy, which is the drift #159 called out.
  */
-export async function collectPages({ fetchPage, isDone, maxPages = Number.POSITIVE_INFINITY, onPage }) {
-  const results = [];
-  for (let page = 1; page <= maxPages; page += 1) {
-    const result = await fetchPage(page);
-    results.push(result);
-    onPage?.(result, page);
-    if (isDone?.(result, page)) break;
-  }
-  return results;
-}
-
-/** Human display store descriptor shared by all campaign clients. */
 export function onlineStore({ slug, scopeId = "online", scopeName, origin, region }) {
   return {
     id: `${slug}:${scopeId}`,
     retailer: slug,
+    scopeId,
     name: scopeName ?? `${slug} online`,
     ...(region ? { region } : {}),
     ...(origin ? { origin } : {}),

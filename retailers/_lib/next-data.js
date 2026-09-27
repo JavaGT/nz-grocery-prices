@@ -8,7 +8,7 @@
  * `{ state: { data: { results: { [i]: { raw: {...} } }, totalCount } } }`.
  */
 
-import { getText } from "./http.js";
+import { getText, onlineStore } from "./http.js";
 import { buildObservation } from "./observation.js";
 
 /** Parse the __NEXT_DATA__ JSON blob from an SSR page. */
@@ -78,20 +78,11 @@ export class NextDataClient {
     this.#fetch = options.fetch ?? globalThis.fetch;
     this.#timeout = options.timeout ?? 25000;
     this.#retry = options.retry;
+    this.store = onlineStore(this);
   }
   #fetch;
   #timeout;
   #retry;
-
-  getStore() {
-    return {
-      id: `${this.slug}:${this.scopeId}`,
-      retailer: this.slug,
-      scopeId: this.scopeId,
-      name: this.scopeName,
-      origin: this.origin,
-    };
-  }
 
   async listCategoryPage(category, page) {
     let url = `${this.origin}/${category.replace(/^\//, "")}`;
@@ -113,7 +104,7 @@ export class NextDataClient {
   }
 
   async collectProducts({ maxPages = 3, observedAt } = {}) {
-    const store = this.getStore();
+    const store = this.store;
     const seen = new Set();
     const observations = [];
     for (const category of this.categories) {

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { mapDetail, parseShardProductUrls, fetchProductDetail } from "../../retailers/mitre-10/index.js";
+import { mapDetail, parseShardProductUrls, fetchProductDetail, createClient } from "../../retailers/mitre-10/index.js";
 import { buildObservation } from "../../retailers/_lib/observation.js";
 import { parseObservation } from "../../src/domain/observation.js";
 
@@ -23,29 +23,52 @@ test("mapDetail maps OCC detail with promo and brand", () => {
     regularPrice: { currencyIso: "NZD", value: 9.98 },
     canonicalUrl: "/shop/kumho-sinkers-6oz/p/52375",
     images: [{ url: "/medias/sys_master/productimages/x/y/img.jpg" }],
-  });
+  }, createClient().store);
   const observation = buildObservation({ ...spec, observedAt: "2026-09-06T00:00:00.000Z" });
   parseObservation(observation);
   assert.equal(observation.product.id, "mitre-10:52375");
   assert.equal(observation.product.brand, "Kumho");
+  assert.equal(observation.store.id, "mitre-10:online");
   assert.equal(observation.price.regularCents, 998);
   assert.equal(observation.price.promoCents, 698);
   assert.equal(observation.source.url, "https://www.mitre10.co.nz/shop/kumho-sinkers-6oz/p/52375");
   assert.equal(observation.product.images.primary, "https://ccapi.mitre10.co.nz/medias/sys_master/productimages/x/y/img.jpg");
 });
 
+test("mitre-10 client store carries the derived online scope (#159)", () => {
+  assert.deepEqual(createClient().store, {
+    id: "mitre-10:online",
+    retailer: "mitre-10",
+    scopeId: "online",
+    name: "Mitre 10 Online",
+    origin: "https://www.mitre10.co.nz",
+  });
+});
+
+test("mapDetail derives storeId from the store scopeId, never a literal (#159)", () => {
+  // The old client hardcoded storeId "online" and dropped scopeId from its
+  // store descriptor, so any non-default scope was silently lost.
+  const client = createClient({ scopeId: "wellington" });
+  assert.equal(client.store.scopeId, "wellington");
+  const spec = mapDetail({ code: "9", name: "Widget", price: { value: 5 } }, client.store);
+  assert.equal(spec.storeId, "wellington");
+  const observation = buildObservation({ ...spec, observedAt: "2026-09-06T00:00:00.000Z" });
+  assert.equal(observation.store.id, "mitre-10:wellington");
+});
+
 test("mapDetail falls back to price as regular and drops junk", () => {
+  const store = createClient().store;
   const plain = mapDetail({
     code: "1",
     name: "Widget",
     price: { currencyIso: "NZD", value: 10 },
     regularPrice: { currencyIso: "NZD", value: 10 },
-  });
+  }, store);
   assert.equal(plain.regularCents, 1000);
   assert.equal(plain.promoCents, undefined);
-  assert.equal(mapDetail({ code: "1", name: "X", price: null }), undefined);
-  assert.equal(mapDetail({ code: "1", price: { value: 5 } }), undefined);
-  assert.equal(mapDetail(undefined), undefined, "delisted skip flows through as no observation");
+  assert.equal(mapDetail({ code: "1", name: "X", price: null }, store), undefined);
+  assert.equal(mapDetail({ code: "1", price: { value: 5 } }, store), undefined);
+  assert.equal(mapDetail(undefined, store), undefined, "delisted skip flows through as no observation");
 });
 
 test("fetchProductDetail returns undefined for sitemap-lagged delistings (404/410)", async () => {

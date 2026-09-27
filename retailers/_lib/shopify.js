@@ -10,7 +10,7 @@
  * cover that path. Verdicts per retailer live in retailers/<slug>/README.md.
  */
 
-import { BROWSER_UA, getJson } from "./http.js";
+import { BROWSER_UA, getJson, onlineStore } from "./http.js";
 import { buildObservation, toCents } from "./observation.js";
 
 const DEFAULT_LIMIT = 250;
@@ -88,21 +88,11 @@ export class ShopifyCatalogClient {
     this.#fetch = options.fetch ?? globalThis.fetch;
     this.#timeout = options.timeout ?? 15000;
     this.#retry = options.retry;
+    this.store = onlineStore(this);
   }
   #fetch;
   #timeout;
   #retry;
-
-  getStore() {
-    return {
-      id: `${this.slug}:${this.scopeId}`,
-      retailer: this.slug,
-      scopeId: this.scopeId,
-      name: this.scopeName,
-      ...(this.region ? { region: this.region } : {}),
-      origin: this.origin,
-    };
-  }
 
   async #productsJson(path, page, limit) {
     const url = new URL(path, this.origin);
@@ -149,7 +139,7 @@ export class ShopifyCatalogClient {
    * first short page; dedupes by product id.
    */
   async collectProducts({ maxPages = Number.POSITIVE_INFINITY, pageSize = DEFAULT_LIMIT, observedAt } = {}) {
-    const store = this.getStore();
+    const store = this.store;
     const seen = new Map();
     for (let page = 1; page <= maxPages; page += 1) {
       const products = await this.listProducts({ page, pageSize });

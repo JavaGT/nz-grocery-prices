@@ -9,7 +9,7 @@
  * rather than re-implementing the markup parser.
  */
 
-import { getText } from "./http.js";
+import { getText, onlineStore } from "./http.js";
 import { curlGetText } from "./curl-transport.js";
 import { parseWarehouseProducts, toSfccObservation, totalGridItems } from "../../src/adapters/warehouse.js";
 
@@ -51,20 +51,11 @@ export class SfccUpdateGridClient {
     this.#fetch = options.fetch ?? globalThis.fetch;
     this.#timeout = options.timeout ?? 20000;
     this.#retry = options.retry;
+    this.store = onlineStore(this);
   }
   #fetch;
   #timeout;
   #retry;
-
-  getStore() {
-    return {
-      id: `${this.slug}:${this.scopeId}`,
-      retailer: this.slug,
-      scopeId: this.scopeId,
-      name: this.scopeName,
-      origin: this.origin,
-    };
-  }
 
   async listCategoryPage(cgid, page, pageSize = this.pageSize) {
     const url = new URL(this.gridPath, this.origin);
@@ -93,7 +84,7 @@ export class SfccUpdateGridClient {
    * product ids, then map the deduped tiles to validated observations.
    */
   async collectProducts({ maxPages = 100, observedAt } = {}) {
-    const store = this.getStore();
+    const store = this.store;
     const seen = new Map(); // product id -> gtm payload
     for (const cgid of this.categories) {
       for (let page = 1; page <= maxPages; page += 1) {

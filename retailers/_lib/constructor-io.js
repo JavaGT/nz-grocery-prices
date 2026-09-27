@@ -8,7 +8,7 @@
  * pricing metadata.
  */
 
-import { getJson } from "./http.js";
+import { getJson, onlineStore } from "./http.js";
 import { buildObservation } from "./observation.js";
 
 const CONSTRUCTOR_HOST = "https://ac.cnstrc.com";
@@ -73,20 +73,11 @@ export class ConstructorSearchClient {
     this.#fetch = options.fetch ?? globalThis.fetch;
     this.#timeout = options.timeout ?? 25000;
     this.#retry = options.retry;
+    this.store = onlineStore(this);
   }
   #fetch;
   #timeout;
   #retry;
-
-  getStore() {
-    return {
-      id: `${this.slug}:${this.scopeId}`,
-      retailer: this.slug,
-      scopeId: this.scopeId,
-      name: this.scopeName,
-      origin: this.origin,
-    };
-  }
 
   async search(term, page = 1) {
     const url =
@@ -112,7 +103,7 @@ export class ConstructorSearchClient {
    * `maxPagesPerQuery` so the flag actually bounds the sweep.
    */
   async collectProducts({ maxPages, maxPagesPerQuery = maxPages ?? 5, observedAt } = {}) {
-    const store = this.getStore();
+    const store = this.store;
     const seen = new Set();
     const observations = [];
     for (const term of this.queries) {

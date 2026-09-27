@@ -8,7 +8,7 @@
  * one-by-one. Verified live 2026-09-06 (see README.md).
  */
 
-import { getText } from "../_lib/http.js";
+import { getText, onlineStore } from "../_lib/http.js";
 import { buildObservation, toCents } from "../_lib/observation.js";
 
 export const RETAILER = {
@@ -27,8 +27,10 @@ export function parseProductLinks(html) {
   )];
 }
 
-/** Pure: map a PDP HTML to a buildObservation spec. */
-export function mapPdpHtml(html, productPath) {
+/** Pure: map a PDP HTML to a buildObservation spec. `store` is the client's
+ * single store descriptor (#159) — `scopeId` is read from it rather than
+ * hardcoded so a non-default scope cannot be silently dropped. */
+export function mapPdpHtml(html, productPath, store) {
   // React renders the price as `$<!-- -->38.00` — strip comments first.
   const flat = html.replace(/<!--[\s\S]*?-->/g, "");
   const priceMatch = flat.match(
@@ -41,10 +43,10 @@ export function mapPdpHtml(html, productPath) {
   if (!name || regularCents === undefined || regularCents <= 0) return undefined;
   const handle = productPath.replace(/^\//, "");
   return {
-    slug: RETAILER.slug,
-    storeId: "online",
-    storeName: "Unity Books Online",
-    origin: RETAILER.origin,
+    slug: store.retailer,
+    storeId: store.scopeId,
+    storeName: store.name,
+    origin: store.origin,
     retailerProductId: handle,
     url: `${RETAILER.origin}${productPath}`,
     name,
@@ -54,22 +56,18 @@ export function mapPdpHtml(html, productPath) {
 
 export class UnityBooksClient {
   constructor(options = {}) {
+    this.slug = options.slug ?? RETAILER.slug;
+    this.origin = options.origin ?? RETAILER.origin;
+    this.scopeId = options.scopeId ?? "online";
+    this.scopeName = options.scopeName ?? "Unity Books Online";
     this.userAgent = options.userAgent;
     this.headers = { "user-agent": options.userAgent ?? undefined, ...options.headers };
     this.#fetch = options.fetch ?? globalThis.fetch;
     this.#timeout = options.timeout ?? 25000;
+    this.store = onlineStore(this);
   }
   #fetch;
   #timeout;
-
-  getStore() {
-    return {
-      id: `${RETAILER.slug}:online`,
-      retailer: RETAILER.slug,
-      name: "Unity Books Online",
-      origin: RETAILER.origin,
-    };
-  }
 
   /** Collect /products/<handle> links from the homepage. */
   async listProductLinks() {
@@ -90,7 +88,7 @@ export class UnityBooksClient {
       timeout: this.#timeout,
       operation: `unity-books ${productPath}`,
     });
-    return mapPdpHtml(html, productPath);
+    return mapPdpHtml(html, productPath, this.store);
   }
 
   /**
@@ -99,6 +97,7 @@ export class UnityBooksClient {
    * (one request per book — the real cost).
    */
   async collectProducts({ pageSize = 20, observedAt } = {}) {
+    const store = this.store;
     const links = (await this.listProductLinks()).slice(0, pageSize);
     const observations = [];
     for (const link of links) {
@@ -109,7 +108,7 @@ export class UnityBooksClient {
           timeout: this.#timeout,
           operation: `unity-books ${link}`,
         });
-        const spec = mapPdpHtml(html, link);
+        const spec = mapPdpHtml(html, link, store);
         const observation = spec
           ? buildObservation({ ...spec, observedAt })
           : undefined;

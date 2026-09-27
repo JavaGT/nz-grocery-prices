@@ -15,29 +15,32 @@ every campaign client inherits the same failure semantics
 ### Exports
 
 - **`BROWSER_UA`** (`http.js:11-12`) — the campaign's Chrome-on-macOS
-  User-Agent string. Used as the default by `shopify.js:80`,
-  `html-grid.js:158`, and `estar-category.js:137`; other clients leave the
-  UA unset unless the retailer needs one. Never set it to a bot-sounding
-  string — several storefronts gate on it.
-- **`assertOk(response, operation)`** (`http.js:14-17`) — throws
-  `"{operation} failed: {status} {statusText}"` on any non-OK response.
-  Called before body parsing in both `getJson` and `getText`.
-- **`cleanHeaders(headers)`** (`http.js:19-22`) — drops `undefined`
-  header values so `fetch` never sends the literal string `"undefined"`.
-- **`getJson(url, options)`** (`http.js:28-39`) — GET + JSON parse:
-  forces `accept: application/json` (overridable), runs
-  `fetchWithRetry`, `assertOk`, then `parseJsonResponse`.
-- **`getText(url, options)`** (`http.js:41-55`) — GET as text for HTML
-  grids / JSONP / not-quite-JSON payloads. Deliberately sends
+  User-Agent string. Used as the default by `shopify.js`,
+  `html-grid.js`, and `estar-category.js`; other clients leave the UA unset
+  unless the retailer needs one. Never set it to a bot-sounding string —
+  several storefronts gate on it.
+- **`cleanHeaders(headers)`** — internal; drops `undefined` header values
+  so `fetch` never sends the literal string `"undefined"`.
+- **`getJson(url, options)`** — GET + JSON parse: forces
+  `accept: application/json` (overridable), paces per origin, runs
+  `fetchWithRetry`, the internal `assertOk`, then `parseJsonResponse`.
+- **`getText(url, options)`** — GET as text for HTML grids / JSONP /
+  not-quite-JSON payloads. Deliberately sends
   `accept: text/html,application/xhtml+xml,*/*;q=0.8` — some platforms
-  (CS-Cart) switch to an AJAX renderer when offered JSON
-  (`http.js:46-47`).
-- **`collectPages({ fetchPage, isDone, maxPages, onPage })`**
-  (`http.js:62-71`) — numeric page walker (1-based) that never swallows
-  fetch errors.
-- **`onlineStore({ slug, scopeId, scopeName, origin, region })`**
-  (`http.js:74-82`) — canonical online-store descriptor
-  (`id: "{slug}:{scopeId}"`).
+  (CS-Cart) switch to an AJAX renderer when offered JSON.
+- **`onlineStore({ slug, scopeId, scopeName, origin, region })`** — the
+  single store-descriptor authority (#159). Every campaign client derives
+  its scope here (`this.store = onlineStore(this)`), so `scopeId` is present
+  by construction: `id: "{slug}:{scopeId}"`, plus `retailer`, `name`,
+  optional `region`, optional `origin`. Mappers read `store.scopeId` to
+  populate `storeId` on observations.
+- **`paceOrigin`**, **`shouldPace`**, **`DEFAULT_REQUEST_GAP_MS`** — the
+  per-origin pacing seam used by `getJson`/`getText` and by
+  `curl-transport.js`.
+
+`assertOk` and `cleanHeaders` are module-private helpers (no external
+caller); the former `collectPages` page-walker was deleted as dead code
+(#159 — every family owns bespoke dedupe/break/error semantics).
 
 ### Options (all clients pass these through)
 

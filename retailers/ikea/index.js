@@ -8,7 +8,7 @@
  * Verified live 2026-09-06 (see README.md).
  */
 
-import { getText } from "../_lib/http.js";
+import { getJson, onlineStore } from "../_lib/http.js";
 import { buildObservation } from "../_lib/observation.js";
 
 export const RETAILER = {
@@ -58,25 +58,38 @@ export class IkeaSearchClient {
     this.headers = { "user-agent": options.userAgent ?? undefined, accept: "application/json", ...options.headers };
     this.#fetch = options.fetch ?? globalThis.fetch;
     this.#timeout = options.timeout ?? 25000;
+    this.#retry = options.retry;
+    this.#gapMs = options.gapMs;
+    this.#paceKey = options.paceKey;
+    this.#pace = options.pace;
+    this.store = onlineStore(this);
   }
   #fetch;
   #timeout;
+  #retry;
+  #gapMs;
+  #paceKey;
+  #pace;
 
-  getStore() {
-    return {
-      id: `${this.slug}:${this.scopeId}`,
-      retailer: this.slug,
-      scopeId: this.scopeId,
-      name: this.scopeName,
-      origin: this.origin,
-    };
-  }
-
+  /**
+   * One search page. Routed through the paced `getJson` seam (#158): IKEA's
+   * search service is a shared CDN edge, so the 27-query sweep must be
+   * spaced, timed out, retried, and parsed WAF-safely like every family.
+   * `pace`/`gapMs`/`paceKey` pass through so tests and a shared-edge key can
+   * opt in explicitly.
+   */
   async search(query) {
     const url = `${SEARCH_API}?q=${encodeURIComponent(query)}&size=${this.pageSize}`;
-    const response = await this.#fetch(url, { headers: this.headers });
-    if (!response.ok) throw new Error(`ikea search "${query}" failed: ${response.status}`);
-    const json = await response.json();
+    const json = await getJson(url, {
+      fetch: this.#fetch,
+      headers: this.headers,
+      timeout: this.#timeout,
+      retry: this.#retry,
+      gapMs: this.#gapMs,
+      paceKey: this.#paceKey,
+      pace: this.#pace,
+      operation: `ikea search "${query}"`,
+    });
     return (json?.searchResultPage?.products?.main?.items ?? [])
       .map((item) => item?.product)
       .filter(Boolean);
@@ -88,7 +101,7 @@ export class IkeaSearchClient {
    * product id.
    */
   async collectProducts({ observedAt } = {}) {
-    const store = this.getStore();
+    const store = this.store;
     const seen = new Set();
     const observations = [];
     for (const query of this.queries) {

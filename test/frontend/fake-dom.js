@@ -42,6 +42,15 @@ export class FakeNode {
   get className() { return [...this._classes].join(' '); }
   set className(v) { this._classes = new Set(String(v).split(/\s+/).filter(Boolean)); }
   get firstChild() { return this.children[0] || null; }
+  // innerHTML mirrors the real element: assigning replaces children (the fake
+  // does not parse markup, so the raw string is retained for assertions — e.g.
+  // "the sparkline never emitted NaN"). Modules under test use innerHTML only
+  // for the svg and table header, never to build queryable structure.
+  get innerHTML() { return this._innerHTML || ''; }
+  set innerHTML(v) {
+    this._innerHTML = String(v);
+    this.children.length = 0;
+  }
   get textContent() { return textOf(this); }
   set textContent(v) {
     this.children.length = 0;

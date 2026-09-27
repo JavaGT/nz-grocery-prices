@@ -181,6 +181,28 @@ test('filter and limit still apply to cached results', async () => {
   assert.equal(capped.historyBacked.length + capped.advertised.length, 1);
 });
 
+test('the response token includes offset so pages cannot collide (#162)', async () => {
+  const h = makeHandlers({ dealsCacheTtlMs: 60_000 });
+  const page1 = await h.handlers.listDeals({ query: { limit: '1' }, clock: h.now });
+  const page2 = await h.handlers.listDeals({ query: { limit: '1', offset: '1' }, clock: h.now });
+
+  // Both pages come from the SAME cached universe — offset is slicing, not a
+  // separate computation — yet the byte cache must treat them as distinct
+  // payloads. Without offset in the token, ?offset=1 would be served page 1.
+  assert.equal(h.calls(), 1, 'offset paging reuses the universe computation');
+  assert.match(page1.token, /\|1\|0$/, 'token ends with limit|offset');
+  assert.match(page2.token, /\|1\|1$/);
+  assert.notEqual(page1.token, page2.token, 'different offsets must not share a token');
+
+  const ids = (res) => [...res.body.historyBacked, ...res.body.advertised].map(d => d.product.id);
+  assert.deepEqual(ids(page1), ['ps:milk-1']);
+  assert.deepEqual(ids(page2), ['ww:bread-1']);
+  assert.equal(page1.body.offset, 0);
+  assert.equal(page2.body.offset, 1);
+  assert.equal(page1.body.hasMore, true);
+  assert.equal(page2.body.hasMore, false);
+});
+
 test('tiered requests do not mutate cached deal objects', async () => {
   const tiers = { getSessionUser: () => ({ id: 'u1' }) };
   const appDb = {

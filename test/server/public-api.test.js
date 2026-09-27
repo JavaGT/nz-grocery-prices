@@ -489,6 +489,62 @@ describe('public API server', () => {
       }
     });
 
+    it('maps history into per-context series with canonical effective prices (#151)', async () => {
+      const records = [
+        productRec('paknsave:milk', { data: { name: 'Milk 1L' } }),
+        storeRec('paknsave:royaloak'),
+        offerRec('paknsave:milk', 'paknsave:royaloak', { regularCents: 599 },
+          { observedAt: '2026-07-10T12:00:00.000Z' }),
+        // Lower promo price: the effective price is the promo, chosen by the
+        // same selectEffectivePrice the deals path uses.
+        offerRec('paknsave:milk', 'paknsave:royaloak',
+          { regularCents: 489, promoCents: 429 },
+          { observedAt: '2026-07-14T12:00:00.000Z',
+            promotion: { type: 'SPECIAL', savePercent: 12 } }),
+      ];
+      const srv = await createTestServer({ records });
+      try {
+        const { status, body } = await fetchJson(`${srv.baseUrl}/api/products/paknsave:milk/history`);
+        assert.equal(status, 200);
+        assert.equal(body.series.length, 1, 'one context => one series');
+        const s = body.series[0];
+        assert.equal(s.contextId, 1);
+        assert.equal(s.retailerId, 'paknsave');
+        assert.equal(s.points.length, 2);
+        // Newest first, matching `history`; the price is a SCALAR, not the
+        // raw { regular, promo, member } object the old view silently failed on.
+        assert.equal(typeof s.points[0].cents, 'number');
+        assert.equal(s.points[0].cents, 429, 'effective price is the lower promo');
+        assert.equal(s.points[0].kind, 'promo');
+        assert.equal(s.points[1].cents, 599);
+        assert.equal(s.points[1].kind, 'regular');
+        // The retailer's claim is carried through, verbatim.
+        assert.equal(s.points[0].promotion.type, 'SPECIAL');
+        assert.equal(s.points[0].promotion.savePercent, 12);
+      } finally {
+        await srv.close();
+      }
+    });
+
+    it('a single observation yields a one-point series, not a dead view (#151)', async () => {
+      const records = [
+        productRec('paknsave:milk', { data: { name: 'Milk 1L' } }),
+        storeRec('paknsave:royaloak'),
+        offerRec('paknsave:milk', 'paknsave:royaloak', { regularCents: 549 },
+          { observedAt: '2026-07-14T12:00:00.000Z' }),
+      ];
+      const srv = await createTestServer({ records });
+      try {
+        const { body } = await fetchJson(`${srv.baseUrl}/api/products/paknsave:milk/history`);
+        assert.equal(body.series.length, 1);
+        assert.equal(body.series[0].points.length, 1);
+        assert.equal(body.series[0].points[0].cents, 549);
+        assert.equal(body.series[0].points[0].kind, 'regular');
+      } finally {
+        await srv.close();
+      }
+    });
+
     it('404 when product not found', async () => {
       const srv = await createTestServer({
         records: [productRec('paknsave:milk')],
@@ -989,6 +1045,48 @@ describe('public API server', () => {
         assert.ok(body.total >= combined, `total ${body.total} ≥ combined ${combined}`);
         assert.ok(Number.isFinite(body.total) && body.total > 2, 'total reflects pre-cap count');
         assert.equal(body.limit, 2);
+      } finally {
+        await srv.close();
+      }
+    });
+
+    it('pages across both tiers via offset so advertised deals are reachable (#162)', async () => {
+      // One history-backed product (milk) sorts before one advertised product
+      // (bread). With limit=1 the first page can only be history-backed, so
+      // offset is what makes the advertised tier reachable at all.
+      const records = [
+        productRec('paknsave:milk', { data: { name: 'Milk 1L' } }),
+        productRec('paknsave:bread', { data: { name: 'White Bread' } }),
+        storeRec('paknsave:royaloak'),
+        offerRec('paknsave:milk', 'paknsave:royaloak', { regularCents: 599 }, { observedAt: daysAgo(60) }),
+        offerRec('paknsave:milk', 'paknsave:royaloak', { regularCents: 589 }, { observedAt: daysAgo(45) }),
+        offerRec('paknsave:milk', 'paknsave:royaloak', { regularCents: 579 }, { observedAt: daysAgo(30) }),
+        offerRec('paknsave:milk', 'paknsave:royaloak', { regularCents: 499 }, { observedAt: daysAgo(1) }),
+        offerRec('paknsave:bread', 'paknsave:royaloak',
+          { regularCents: 450, promoCents: 350 },
+          { observedAt: daysAgo(1), promotion: { type: 'Super Saver', savePercent: 22 } }),
+      ];
+      const srv = await createTestServer({ records });
+      try {
+        const page1 = await fetchJson(`${srv.baseUrl}/api/deals?limit=1`);
+        const page2 = await fetchJson(`${srv.baseUrl}/api/deals?limit=1&offset=1`);
+        assert.equal(page1.status, 200);
+        assert.equal(page2.status, 200);
+
+        const first = [...page1.body.historyBacked, ...page1.body.advertised];
+        const second = [...page2.body.historyBacked, ...page2.body.advertised];
+        assert.equal(first.length, 1);
+        assert.equal(second.length, 1);
+        assert.notEqual(first[0].product.id, second[0].product.id,
+          'offset=1 must not return page 1 again');
+        assert.equal(page1.body.offset, 0);
+        assert.equal(page2.body.offset, 1);
+        assert.equal(page1.body.total, 2, 'total reflects the real corpus, not the page');
+
+        // The second page reaches the advertised-only tier the first page swallows.
+        assert.equal(second[0].signal.kind, 'advertised_only');
+        assert.equal(page1.body.hasMore, true);
+        assert.equal(page2.body.hasMore, false, 'last page reports no more');
       } finally {
         await srv.close();
       }

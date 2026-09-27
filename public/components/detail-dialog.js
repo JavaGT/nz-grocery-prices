@@ -163,30 +163,44 @@ async function loadHistory(productId, api) {
     clear(panel);
     panel.appendChild(closeBtn);
 
-    if (data.error || !data.points?.length) {
+    // The API returns `series` — one series per store context, each point
+    // carrying a scalar effective price. This view used to read `data.points`,
+    // a field the API has never returned, so the guard below was always true
+    // and every product rendered "no history" (#151).
+    const series = (Array.isArray(data.series) ? data.series : [])
+      .filter(s => Array.isArray(s.points) && s.points.length > 0);
+
+    if (data.error || series.length === 0) {
       panel.appendChild(el('h2', { className: 'dialog-title' }, 'Price History'));
-      panel.appendChild(el('p', { className: 'empty-sub' }, 'Not enough price history available yet.'));
+      panel.appendChild(el('p', { className: 'empty-sub' }, 'No price history available yet.'));
       return;
     }
 
-    panel.appendChild(el('h2', { className: 'dialog-title' }, `Price History`));
+    panel.appendChild(el('h2', { className: 'dialog-title' }, 'Price History'));
 
-    const chartContainer = el('div', { className: 'chart-container' });
-    renderSparkline(chartContainer, data.points);
-    panel.appendChild(chartContainer);
+    // One series per store: 0 products span more than one context today, but
+    // plotting two stores as a single polyline would invent a trend, so each
+    // series gets its own label and its own chart.
+    const multi = series.length > 1;
+    for (const s of series) {
+      if (multi) {
+        const label = [retailerLabel(s.retailerId), s.storeName].filter(Boolean).join(' \u2014 ');
+        panel.appendChild(el('div', { className: 'history-series-label' }, label));
+      }
 
-    const table = el('table', { className: 'history-table' });
-    table.innerHTML = `<thead><tr><th>Date</th><th>Price</th></tr></thead>`;
-    const tbody = el('tbody');
-    for (const pt of data.points) {
-      const tr = el('tr', {},
-        el('td', {}, formatDate(pt.at)),
-        el('td', { className: 'td-price' }, formatCents(pt.cents))
-      );
-      tbody.appendChild(tr);
+      if (s.points.length < 2) {
+        // One observation is not a trend: say so, never draw a broken line.
+        const only = s.points[0];
+        panel.appendChild(el('p', { className: 'empty-sub' },
+          `One observation on ${formatDate(only.at)} at ${formatCents(only.cents)} \u2014 no trend yet.`));
+      } else {
+        const chartContainer = el('div', { className: 'chart-container' });
+        renderSparkline(chartContainer, s.points);
+        panel.appendChild(chartContainer);
+      }
+
+      panel.appendChild(buildHistoryTable(s.points));
     }
-    table.appendChild(tbody);
-    panel.appendChild(table);
   } catch (e) {
     clear(panel);
     panel.appendChild(closeBtn);
@@ -194,17 +208,61 @@ async function loadHistory(productId, api) {
   }
 }
 
+// The retailer's typed promotion, quoted verbatim — never a was-price and
+// never a discount re-derived by subtraction (#176/#177).
+function claimText(promotion) {
+  if (!promotion) return '\u2014';
+  const bits = [promotion.type || 'Promotion'];
+  if (promotion.threshold != null && promotion.description) bits.push(promotion.description);
+  else if (promotion.savePercent != null) bits.push(`save ${promotion.savePercent}%`);
+  return bits.join(' \u2014 ');
+}
+
+// Unit price is Woolworths-only and some projected display values are garbage
+// ("$0.00 / null"): a malformed figure is an em-dash, not a number.
+function unitText(comparative) {
+  const display = comparative && comparative.display;
+  if (!display || String(display).includes('null')) return '\u2014';
+  return display;
+}
+
+function buildHistoryTable(points) {
+  const table = el('table', { className: 'history-table' });
+  table.innerHTML = '<thead><tr><th>Date</th><th>Price</th><th>Retailer claim</th><th>Unit price</th></tr></thead>';
+  const tbody = el('tbody');
+  for (const pt of points) {
+    tbody.appendChild(el('tr', {},
+      el('td', {}, formatDate(pt.at)),
+      el('td', { className: 'td-price' }, formatCents(pt.cents)),
+      el('td', { className: 'td-claim' }, claimText(pt.promotion)),
+      el('td', { className: 'td-unit' }, unitText(pt.comparative))
+    ));
+  }
+  table.appendChild(tbody);
+  return table;
+}
+
 function renderSparkline(container, points) {
-  if (!points?.length) return;
+  if (!points?.length) return false;
   const sorted = [...points].sort((a, b) => new Date(a.at) - new Date(b.at));
+  const times = sorted.map(p => new Date(p.at).getTime());
+  const vals = sorted.map(p => p.cents);
+  // A single observation (or any degenerate span) has no trend: dividing by
+  // tMax - tMin = 0 emits `points="NaN,96"` geometry that silently vanishes.
+  // Refuse to draw rather than emit a broken or invented line (#151).
+  if (sorted.length < 2
+    || !times.every(Number.isFinite)
+    || !vals.every(Number.isFinite)
+    || times[0] === times[times.length - 1]) {
+    return false;
+  }
+
   const w = Math.min(container.clientWidth || 600, 600);
   const h = 200;
   const pad = { top: 20, right: 16, bottom: 28, left: 56 };
   const iw = w - pad.left - pad.right;
   const ih = h - pad.top - pad.bottom;
 
-  const vals = sorted.map(p => p.cents);
-  const times = sorted.map(p => new Date(p.at).getTime());
   const tMin = times[0], tMax = times[times.length - 1];
   const yMin = Math.min(...vals), yMax = Math.max(...vals);
   const padY = (yMax - yMin) * 0.1 || 50;
@@ -244,6 +302,7 @@ function renderSparkline(container, points) {
 
   svg += '</svg>';
   container.innerHTML = svg;
+  return true;
 }
 
 function formatRelativeTime(observedAt) {

@@ -1,4 +1,5 @@
 import { StatusError, CachedResponse } from '../server.js';
+import { selectEffectivePrice } from '../../analytics.js';
 
 const PRODUCT_ID_RE = /^[a-z]+:[a-zA-Z0-9_-]+$/;
 
@@ -348,25 +349,85 @@ export function createPublicHandlers({ getDb, appDb, auth, clock, startedAt, que
     // Column audit: source_data is never read by the history mapping — the
     // biggest JSON blob per row, skipped on purpose. The column remains in
     // the schema for the rebuild/materialization path.
+    //
+    // The JOIN to price_contexts supplies the store label each series needs
+    // (#151): points are grouped by context so two stores are never plotted
+    // as one line. Today 0 products span more than one context, so the
+    // grouping is latent, not visible — but the code is correct either way.
     const rows = db().prepare(`
-      SELECT offer_key, context_id, product_id, price_regular_cents, price_promo_cents,
-             price_member_cents, comparative, promotion_data, observed_at
-      FROM offer_revisions
-      WHERE product_id = ?
-      ORDER BY observed_at DESC
+      SELECT orv.offer_key, orv.context_id, orv.product_id,
+             orv.price_regular_cents, orv.price_promo_cents, orv.price_member_cents,
+             orv.comparative, orv.promotion_data, orv.observed_at,
+             pc.store_id, pc.store_name, pc.retailer_id
+      FROM offer_revisions orv
+      JOIN price_contexts pc ON pc.id = orv.context_id
+      WHERE orv.product_id = ?
+      ORDER BY orv.observed_at DESC
       LIMIT 200
     `).all(productId);
 
-    return {
-      product: formatProduct(productRow),
-      history: rows.map(r => ({
+    const history = [];
+    // context_id -> series. Each point's scalar cents comes from
+    // selectEffectivePrice under the `public` policy — the SAME helper the
+    // deals path uses, so the history view and the deals view can never
+    // disagree about what a price is (#151). Never re-derived by hand.
+    const seriesByContext = new Map();
+
+    for (const r of rows) {
+      const promotion = r.promotion_data ? JSON.parse(r.promotion_data) : null;
+      const comparative = r.comparative ? JSON.parse(r.comparative) : null;
+      const observedAt = new Date(r.observed_at).toISOString();
+
+      history.push({
         offerKey: r.offer_key,
         contextId: r.context_id,
         cents: { regular: r.price_regular_cents, promo: r.price_promo_cents, member: r.price_member_cents },
-        comparative: r.comparative ? JSON.parse(r.comparative) : null,
-        promotion: r.promotion_data ? JSON.parse(r.promotion_data) : null,
-        observedAt: new Date(r.observed_at).toISOString(),
-      })),
+        comparative,
+        promotion,
+        observedAt,
+      });
+
+      const effective = selectEffectivePrice({
+        price: {
+          regularCents: r.price_regular_cents,
+          ...(r.price_promo_cents != null ? { promoCents: r.price_promo_cents } : {}),
+          ...(r.price_member_cents != null ? { memberCents: r.price_member_cents } : {}),
+        },
+        ...(promotion ? { promotion } : {}),
+      }, { pricePolicy: 'public', atMs: r.observed_at });
+
+      let series = seriesByContext.get(r.context_id);
+      if (!series) {
+        series = {
+          contextId: r.context_id,
+          retailerId: r.retailer_id,
+          storeId: r.store_id,
+          storeName: r.store_name,
+          points: [],
+        };
+        seriesByContext.set(r.context_id, series);
+      }
+      series.points.push({
+        at: observedAt,
+        cents: effective.cents,
+        kind: effective.kind,
+        regularCents: r.price_regular_cents,
+        promoCents: r.price_promo_cents,
+        memberCents: r.price_member_cents,
+        comparative,
+        promotion,
+      });
+    }
+
+    return {
+      product: formatProduct(productRow),
+      // The raw observed records (unchanged contract): the retailer's typed
+      // claim is `cents`, `promotion`, and `comparative`.
+      history,
+      // The computed series the price-history view draws: one series per store
+      // context, each point a scalar effective price with its kind. Sorted by
+      // context for a stable order.
+      series: [...seriesByContext.values()].sort((a, b) => a.contextId - b.contextId),
     };
   }
 
@@ -621,6 +682,7 @@ export function createPublicHandlers({ getDb, appDb, auth, clock, startedAt, que
     db();
     const filter = ctx.query.filter || 'all';
     const limit = clamp(ctx.query.limit, 1, 200, 120);
+    const offset = clamp(ctx.query.offset, 0, Infinity, 0);
     const retailer = (ctx.query.retailer || '').trim();
     const suspect = ctx.query.suspect || 'include';
 
@@ -681,9 +743,13 @@ export function createPublicHandlers({ getDb, appDb, auth, clock, startedAt, que
       };
     }
 
-    const capped = ordered.slice(0, limit);
-    const resultHistory = capped.filter(d => d.signal.kind !== 'advertised_only');
-    const resultAdvertised = capped.filter(d => d.signal.kind === 'advertised_only');
+    // Page across BOTH tiers: the ordering is history-backed then advertised,
+    // so a page that is all history-backed is correct — offset is what makes
+    // the advertised tier reachable (#162). `hasMore` and `total` keep a short
+    // page honest instead of silently looking complete.
+    const page = ordered.slice(offset, offset + limit);
+    const resultHistory = page.filter(d => d.signal.kind !== 'advertised_only');
+    const resultAdvertised = page.filter(d => d.signal.kind === 'advertised_only');
 
     const body = {
       // No `stale` field (#58): it was a hardcoded false nothing could ever
@@ -691,17 +757,19 @@ export function createPublicHandlers({ getDb, appDb, auth, clock, startedAt, que
       historyBacked: resultHistory, advertised: resultAdvertised,
       archiveFreshness: universe.archiveFreshness,
       suspectCount: universe.suspectCount,
-      total: totalCount, limit,
+      total: totalCount, limit, offset,
+      hasMore: offset + page.length < totalCount,
     };
     if (tierSummary) body.tiers = tierSummary;
     // Anonymous responses are byte-stable for the TTL window, so the Server
     // can reuse serialized+compressed bytes (CachedResponse). Tiered
     // responses are user-specific and stay plain. The token rotates exactly
-    // when the payload does: retailer, projection signature, and compute
-    // generation are all part of it.
+    // when the payload does: retailer, projection signature, compute
+    // generation, filter, suspect, limit — AND offset. Omitting offset made
+    // ?offset=200 collide with page 1 and serve the wrong cached rows.
     if (!tiers) {
       return new CachedResponse({
-        token: `${retailer || '*'}|${universe.sig}|${universe.computedAt}|${filter}|${suspect}|${limit}`,
+        token: `${retailer || '*'}|${universe.sig}|${universe.computedAt}|${filter}|${suspect}|${limit}|${offset}`,
         body,
         maxAgeMs: dealsCacheTtlMs,
       });

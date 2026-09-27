@@ -3,8 +3,12 @@ import { cloneJson } from "./archive-records.js";
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /**
- * Single source of truth for effective-price semantics (module-private; see
- * buildPriceSeries for the exported surface built on top of it).
+ * Single source of truth for effective-price semantics. Exported so the
+ * server's price-history projection (getProductHistory) can pick one scalar
+ * per observation with the SAME rule the deals path uses — a second
+ * price-selection rule would let the history view and the deals view disagree
+ * about what a price is (#151). buildPriceSeries is the batch surface built
+ * on top of it; both must stay in lockstep.
  *
  * Candidates: regular always; promo when defined; member when
  * pricePolicy === "member" and defined. Lowest cents wins; ties resolve in
@@ -23,7 +27,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
  * epoch (not an ISO string) lets series/sales callers reuse the timestamp
  * they already parsed for sorting instead of re-parsing per observation.
  */
-function selectEffectivePrice(observation, { pricePolicy = "public", atMs } = {}) {
+export function selectEffectivePrice(observation, { pricePolicy = "public", atMs } = {}) {
   const promoAllowed =
     atMs === undefined ||
     !observation.promotion ||

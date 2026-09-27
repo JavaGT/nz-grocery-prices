@@ -62,6 +62,7 @@ export function defaultQueryDealSignals(db, retailer) {
     SELECT ds.product_id, ds.signal_kind, ds.reference_cents, ds.current_cents,
            ds.drop_percent, ds.calculated_at, ds.price_policy,
            ds.regular_cents, ds.promotion_data,
+           ds.observed_samples, ds.observed_from, ds.observed_to,
            p.name AS product_name, p.brand AS product_brand,
            p.category AS product_category, p.image_url AS product_image,
            pc.retailer_id, pc.store_id, pc.store_name
@@ -555,6 +556,17 @@ export function createPublicHandlers({ getDb, appDb, auth, clock, startedAt, que
       // and no discount — never a fabricated number (#176/#177).
       const claim = r.promotion_data ? JSON.parse(r.promotion_data) : null;
       const claimSavePercent = claim && claim.savePercent != null ? claim.savePercent : null;
+      // The record verdict's OWN evidence (#178): supporting observation count
+      // and the ACTUAL observed bounds. Null for advertised rows, which carry
+      // no history verdict. This is what lets the UI say
+      // "Lowest observed · Aug 27–Sep 26" instead of an unearnable "all-time".
+      const observed = r.observed_from != null
+        ? {
+            sampleCount: r.observed_samples ?? null,
+            from: new Date(r.observed_from).toISOString(),
+            to: r.observed_to != null ? new Date(r.observed_to).toISOString() : null,
+          }
+        : null;
       const deal = {
         product: {
           id: r.product_id,
@@ -578,11 +590,12 @@ export function createPublicHandlers({ getDb, appDb, auth, clock, startedAt, que
           baselineCents: isAdvertised ? null : (r.reference_cents ?? null),
           currentCents: r.current_cents,
           suspect: isSuspectDeal(dropPercent, r.current_cents),
+          observed,
           savingsText: isAdvertised
             ? (claimSavePercent != null && claimSavePercent > 0
                 ? `${Math.round(claimSavePercent)}% off`
                 : 'On special')
-            : (dropPercent > 0 ? `${Math.round(dropPercent)}% below baseline` : 'All-time low'),
+            : (dropPercent > 0 ? `${Math.round(dropPercent)}% below baseline` : 'Lowest observed'),
         },
         claim: claim ? {
           type: claim.type ?? null,

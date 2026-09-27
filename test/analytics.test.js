@@ -130,13 +130,14 @@ describe("calculateSales", () => {
     assert.equal(sales.length, 0);
   });
 
-  it("detects all-time low even below minDropPercent if enabled", () => {
+  it("skips a below-threshold drop whose prior samples miss minSamples", () => {
     const obs = [
       makeObs({ daysAgo: 10, price: { regularCents: 1000 } }),
       makeObs({ daysAgo: 0, price: { regularCents: 990 } }),
     ];
     const sales = calculateSales(obs, { at: iso(0), minDropPercent: 10, minSamples: 2 });
-    // 1% drop, below 10% threshold, not an all-time low (1000 > 990)
+    // Only one prior observation, below the minSamples floor — the 1% drop is
+    // below the 10% threshold and the sample gate has already rejected it.
     assert.equal(sales.length, 0);
   });
 
@@ -206,7 +207,12 @@ describe("toAgentFeed", () => {
       baseline: { averageCents: 1000, sampleCount: 3, days: 90 },
       dropPercent: 20,
       previousLowCents: 800,
-      isAllTimeLow: false
+      isRecordLow: false,
+      recordLow: {
+        sampleCount: 3,
+        firstObservedAt: "2026-08-01T00:00:00.000Z",
+        lastObservedAt: "2026-08-20T00:00:00.000Z",
+      }
     }];
     const ongoing = [{
       product: { id: "t:2", name: "P2", brand: "B2", gtin: "456", categories: [], images: [] },
@@ -350,15 +356,50 @@ describe("calculateSales — ordering and windows", () => {
     assert.equal(sales[0].current.kind, "member");
   });
 
-  it("does not report an all-time low on a tie with the previous low", () => {
+  it("does not report a record low on a tie with the previous low", () => {
     const obs = [
       makeObs({ daysAgo: 10, price: { regularCents: 900 } }),
       makeObs({ daysAgo: 5, price: { regularCents: 1000 } }),
       makeObs({ daysAgo: 0, price: { regularCents: 900 } }),
     ];
     const sales = calculateSales(obs, { at: iso(0), minDropPercent: 0 });
-    assert.equal(sales.length, 1); // still a sale via ATL inclusion…
-    assert.equal(sales[0].isAllTimeLow, false); // …but equal low is NOT an ATL
+    assert.equal(sales.length, 1); // still a sale via record-low inclusion…
+    assert.equal(sales[0].isRecordLow, false); // …but an equal low is NOT a record low
+  });
+
+  it("earns the record-low verdict with >= 14 days of supporting evidence", () => {
+    const obs = [
+      makeObs({ daysAgo: 20, price: { regularCents: 1000 } }),
+      makeObs({ daysAgo: 14, price: { regularCents: 1000 } }),
+      makeObs({ daysAgo: 5, price: { regularCents: 1000 } }),
+      makeObs({ daysAgo: 0, price: { regularCents: 900 } }),
+    ];
+    const sales = calculateSales(obs, { at: iso(0), minDropPercent: 0, minSamples: 3 });
+    assert.equal(sales.length, 1);
+    assert.equal(sales[0].isRecordLow, true);
+    // The evidence is the ACTUAL observed bounds, not a configured floor.
+    assert.deepEqual(sales[0].recordLow, {
+      sampleCount: 3,
+      firstObservedAt: iso(-20 * DAY_MS),
+      lastObservedAt: iso(0),
+    });
+  });
+
+  it("keeps history_drop and drops the low label when the span gate fails", () => {
+    // Same strictly-lower current price, but the three priors span only 12
+    // days — under the 14-day gate. The drop survives; the label does not.
+    const obs = [
+      makeObs({ daysAgo: 12, price: { regularCents: 1000 } }),
+      makeObs({ daysAgo: 9, price: { regularCents: 1000 } }),
+      makeObs({ daysAgo: 6, price: { regularCents: 1000 } }),
+      makeObs({ daysAgo: 0, price: { regularCents: 900 } }),
+    ];
+    const sales = calculateSales(obs, { at: iso(0), minDropPercent: 0, minSamples: 3 });
+    assert.equal(sales.length, 1);
+    assert.equal(sales[0].isRecordLow, false, 'a 12-day span cannot earn the record-low label');
+    assert.equal(sales[0].dropPercent, 10, 'the drop verdict survives on its own baseline rule');
+    assert.equal(sales[0].recordLow.sampleCount, 3);
+    assert.equal(sales[0].recordLow.firstObservedAt, iso(-12 * DAY_MS));
   });
 
   it("returns [] for empty input and single samples below minSamples", () => {

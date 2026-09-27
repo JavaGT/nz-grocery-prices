@@ -25,7 +25,7 @@ are refused by all hot paths and handled only by
 | **SQLite app DB** | persistent user data | `src/sqlite/app-db.js`, `migrations/app/` | users, sessions, watch list, preferred stores, saved searches, `product_match_pairs`. **Never rebuilt.** Back up. |
 | **matching** | cross-retailer product matching | `src/matching/` | reads projection products → writes `product_match_pairs` into **app.db**. Fuzzy = candidates only, never confirmed. |
 | **server** | HTTP routing | `src/server/server.js`, `handlers/public.js`, `handlers/private.js` | framework-free `node:http`. Dependencies passed by closure, not globals. |
-| **app** | auth + startup composition | `src/app/auth.js`, `src/app/server.js` | the **only** place that opens both DBs. Owns startup order. |
+| **app** | auth + startup composition | `src/app/auth.js`, `src/app/server.js`, `src/app/projection-reader.js` | the **only** place that opens both DBs. Owns startup order. The projection handle is read through `ProjectionReader`, which re-opens on file-identity change so a rebuild is picked up without a restart (#178). |
 | **SPA frontend** | browser UI | `public/` | no framework, no build step. Served by `src/app/server.js`. |
 | **public surface** | root exports + type contract | `src/index.js`, `src/index.d.ts` | exactly 8 exports (PriceArchive, 2 repositories, parseObservation, 4 analytics). No adapters or internals at root; adapter `.d.ts` files are self-contained. Drift gate: `test/types-surface.test.js`. |
 | **collectors / scripts** | CLI entry points | `scripts/` | collection, `build-db`, `matching-cli`, `compact`, `migrate-v1-archive`, `import-observations` (campaign observations JSONL → v2 archive), HAR capture. |
@@ -45,6 +45,9 @@ src/sqlite/            projection + app DB, migration runner
                            002_retailer_claim.sql (deal_signals gains the
                            retailer's own regular_cents + verbatim
                            promotion_data; #176/#177)
+                           003_observed_record_low.sql (renames the low kind
+                           all_time_low -> observed_record_low and adds
+                           observed_samples/from/to evidence; #178)
   migrations/app/          001_app_auth.sql, 002_product_matching.sql
 src/matching/          orchestrator, matcher, fuzz, normalize
 src/server/            Server class + public/private handlers
@@ -86,7 +89,10 @@ no runtime analytics on the request path. Each signal row also carries the
 retailer's own claim: `regular_cents` (the retailer's regular price) and
 `promotion_data` (the typed promotion verbatim). `reference_cents` is the
 COMPUTED 90-day baseline — served as `signal.baselineCents`, never as a
-was-price (#176/#177; migration `002_retailer_claim.sql`). See `DECISIONLOG.md`.
+was-price (#176/#177; migration `002_retailer_claim.sql`). The low kind is
+`observed_record_low` (never `all_time_low`) with its own observed-bounds
+evidence, and the calc version is DERIVED from a manifest rather than a literal
+(#178; migration `003_observed_record_low.sql`). See `DECISIONLOG.md`.
 
 ## Domain terms
 

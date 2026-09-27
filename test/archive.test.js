@@ -177,7 +177,7 @@ describe("PriceArchive behavior-change fixture [GROK-8]", () => {
    * was a nonsensical negative (-125), previousLow 400c → NOT an all-time
    * low → with any sane minDropPercent this query returned [].
    * NEW semantics: stale promo cents are excluded per-point, baselines
-   * average 1000c → dropPercent 10 AND isAllTimeLow true → the deal appears.
+   * average 1000c → dropPercent 10 AND isRecordLow true → the deal appears.
    */
   it("stale promo cents no longer poison baselines or hide all-time lows", async () => {
     const DAY_MS = 24 * 60 * 60 * 1000;
@@ -214,7 +214,7 @@ describe("PriceArchive behavior-change fixture [GROK-8]", () => {
     assert.equal(sales[0].baseline.averageCents, 1000); // NOT 400 (old bug)
     assert.equal(sales[0].current.cents, 900);
     assert.equal(sales[0].previousLowCents, 1000); // NOT 400 (old bug)
-    assert.equal(sales[0].isAllTimeLow, true); // previously false
+    assert.equal(sales[0].isRecordLow, true); // previously false
     assert.equal(sales[0].dropPercent, 10); // previously -125
   });
 });

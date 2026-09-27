@@ -71,7 +71,7 @@ projection:
 | Products with >1 observation | **65.4%** (max depth 8) | **5% (87% are singletons)** |
 | Median span (multi-obs) | 18 days | 14 days |
 | `deal_signals` materialised | **11,645** | 0 (not projected) |
-| Signal mix | 5,661 advertised_only · 4,516 history_drop · 1,468 all_time_low | — |
+| Signal mix | 5,661 advertised_only · 4,516 history_drop · 1,468 observed_record_low | — |
 | Median / p90 drop among signals | 16.6% / 32.7% (max 64.3%) | — |
 | `comparative` unit price present | 92,489 (**Woolworths only**) | **0** |
 | `regularCents` moved over the window | **27.6%** | 2.6% |
@@ -101,15 +101,37 @@ what the archive already states.
 3. **The record verdict** — computed from the observed series, carrying its own
    confidence.
 
-`deal_signals` materialises these as separate fields (calc version `'2'`,
-migration `002_retailer_claim.sql`): `regular_cents` + `promotion_data` are the
-retailer's claim (`promotion_data` is the typed record verbatim — `type`,
-`memberOnly`, `saveCents`, `savePercent`, MULTIBUY `threshold`/`description`);
-`reference_cents` is the computed 90-day baseline and is served as
-`signal.baselineCents`, **never** as a was-price. `/api/deals` sets
-`cents.regular` only from the claim, so a signal with no typed promotion
+`deal_signals` materialises these as separate fields (migrations
+`002_retailer_claim.sql`, `003_observed_record_low.sql`): `regular_cents` +
+`promotion_data` are the retailer's claim (`promotion_data` is the typed record
+verbatim — `type`, `memberOnly`, `saveCents`, `savePercent`, MULTIBUY
+`threshold`/`description`); `reference_cents` is the computed 90-day baseline
+and is served as `signal.baselineCents`, **never** as a was-price. `/api/deals`
+sets `cents.regular` only from the claim, so a signal with no typed promotion
 renders an em-dash and no discount. For `advertised_only`, the shown drop is
 the retailer's `savePercent`, not an arithmetic re-derivation (#176/#177).
+
+The low kind is **`observed_record_low`** (#178), never `all_time_low`: the
+corpus is ~30 days and analytics only sees a rolling 90-day window, so
+"all time" is *structurally* unearnable. The verdict requires the current
+effective price to be strictly below every earlier observed price for the same
+offer inside the window, **and** ≥3 prior observations (`minSamples`), **and**
+≥14 days from the earliest qualifying prior to the current
+(`RECORD_LOW_MIN_SPAN_DAYS`, a named export in `src/analytics.js` — deliberately
+not a `DEAL_SIGNAL_PARAMS` key). A row that fails the span gate keeps its drop
+verdict and may still qualify as `history_drop`; it only loses the low label.
+The row carries its own evidence — `observed_samples`, `observed_from`,
+`observed_to` — served as `signal.observed`, and the UI reads
+**`Lowest observed · <from>–<to>`**, never an "all-time" or "90-day" claim.
+
+The calc version is **derived, never hand-bumped** (#178):
+`deriveDealSignalsCalcVersion()` SHA-256s a manifest of every
+`DEAL_SIGNAL_PARAMS` key/value, the explicit `includeAllTimeLows` argument, the
+semantics revision, the bytes of `analytics.js` and `deal-materialization.js`,
+and the ordered `schema_migrations` `(name, sql_hash)` pairs (keys sorted with
+the locale-pinned comparator, DECISIONLOG 2026-08-23). The value is persisted
+in every signal row and in `_meta`, and is part of the `/api/deals` cache
+identity alongside the opened-DB identity and generation.
 
 **Never label `regularCents` "Shelf".** It moves within the window for 27.6%
 of grocery products, so it is not a stable reference price.
@@ -133,6 +155,9 @@ that key; only 24,309 are a real discount. The test is
   than re-deriving a threshold.
 - **Never fabricate a was-price.** If there is no typed promotion, there is no
   struck-through figure — an em-dash, no number.
+- **Never claim "all-time".** The low verdict is record-scoped and shows its
+  own observed bounds (`Lowest observed · Aug 27–Sep 26`), because the archive
+  cannot support an all-time claim at any gate.
 - **Flagged ≠ removed.** Implausible discounts are labelled and kept.
 - **Colour is never the only signal.** Every state carries a glyph, a word, and
   a position as well as a hue.
@@ -245,6 +270,17 @@ layer, and do not mistake "the app shows zero deals" for "the app has no data".
   `src/server/handlers/public.js`; landed `e58303b`) — no runtime analytics
   on the request path. `product_matches` stays deleted —
   match truth = `app.db.product_match_pairs`.
+- **The calc version is derived, never hand-bumped** (#178). Any change to
+  `DEAL_SIGNAL_PARAMS`, the semantics revision, either source file's bytes, or
+  a projection migration changes `deriveDealSignalsCalcVersion()` automatically;
+  do not reintroduce a literal version constant. Persist it in every signal row
+  and in `_meta`, and keep it in the `/api/deals` cache identity.
+- **The projection handle follows the file** (#178). The rebuild publishes with
+  an atomic rename (new inode); a read-only handle opened once keeps serving
+  the deleted file silently. The server must read through
+  `src/app/projection-reader.js`, which re-opens on identity change. Fail closed
+  only when the identity is genuinely unknown or the re-open fails, and name the
+  cause — never leave the server permanently refusing deals after a rebuild.
 - **Warehouse adapter uses `curl` via `execFile`** (anti-bot TLS fingerprint),
   never shell strings. Don't switch to shell-string execution.
 - **Never discard `data.promotion`.** The typed promotion record

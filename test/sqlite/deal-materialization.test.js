@@ -3,12 +3,18 @@
 // in deal_signals match the materializer's own shaping of the same fixture,
 // read back through the projection; (2) the hardcoded fixture anchors pin
 // concrete signal values, including the retailer's own claim (regular_cents +
-// promotion_data) that calc version 2 added (#176/#177). It is NOT a
+// promotion_data) that calc version 2 added (#176/#177) and the record-low
+// evidence/kind that semantics revision 3 added (#178). It is NOT a
 // runtime-parity check: since e58303b the /api/deals path serves the
 // materialized rows directly and runs no analytics, so there is no independent
 // runtime side left. The expected side consumes DEAL_SIGNAL_PARAMS exactly
 // like the materializer, so the params pin below is what actually stops silent
 // parameter drift.
+//
+// The calc version is DERIVED (#178), so this test does not hard-code a
+// literal version: it asserts the persisted value equals the manifest-derived
+// value, and separately proves the derivation is sensitive to every input. A
+// semantic change therefore cannot pass silently by reusing an old version.
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -18,26 +24,25 @@ import { tmpdir } from 'node:os';
 import { DatabaseSync } from 'node:sqlite';
 import { ProjectionRepository } from '../../src/sqlite/projection-repository.js';
 import { productRec, storeRec, offerRec, writeFixture } from '../server/server-helpers.js';
-import { queryDealObservations } from '../../src/sqlite/deal-materialization.js';
-import { calculateSales, calculateOngoingSales } from '../../src/analytics.js';
-import { DEAL_SIGNALS_CALC_VERSION, DEAL_SIGNAL_PARAMS } from '../../src/sqlite/deal-materialization.js';
+import {
+  queryDealObservations,
+  deriveDealSignalsCalcVersion,
+  buildDealSignalsVersionManifest,
+  DEAL_SIGNAL_PARAMS,
+  DEAL_SIGNAL_SEMANTICS_REVISION,
+} from '../../src/sqlite/deal-materialization.js';
+import { calculateSales, calculateOngoingSales, RECORD_LOW_MIN_SPAN_DAYS } from '../../src/analytics.js';
 
 const DAY = 24 * 60 * 60 * 1000;
 const daysAgoIso = (n) => new Date(Date.now() - n * DAY).toISOString();
 
 // The pin the header comment in deal-materialization.js promises. The parity
-// expectations above consume DEAL_SIGNAL_PARAMS on both sides, so param drift
+// expectations below consume DEAL_SIGNAL_PARAMS on both sides, so param drift
 // alone passes every parity assert — this literal object is the actual pin:
-// changing DEAL_SIGNAL_PARAMS means changing this object in the same commit
-// AND bumping DEAL_SIGNALS_CALC_VERSION so published DBs advertise the new
-// semantics (#139).
-//
-// Calc version 2 (#176/#177): calc version 1 published reference_cents as the
-// was-price to the UI. Version 2 adds regular_cents + promotion_data (the
-// retailer's own claim, verbatim) and sets advertised drop_percent to the
-// retailer's savePercent rather than an arithmetic re-derivation. Same params,
-// different row semantics — hence the version bump.
-test('DEAL_SIGNAL_PARAMS are pinned; changing them requires a calc-version bump', () => {
+// changing DEAL_SIGNAL_PARAMS changes the DERIVED calc version, so a published
+// DB advertises the new semantics without anyone remembering to bump a string
+// (#178).
+test('DEAL_SIGNAL_PARAMS are pinned; the semantics revision is explicit', () => {
   assert.deepEqual(DEAL_SIGNAL_PARAMS, {
     windowDays: 90,
     freshWithinDays: 7,
@@ -46,7 +51,9 @@ test('DEAL_SIGNAL_PARAMS are pinned; changing them requires a calc-version bump'
     minDropPercent: 0,
     pricePolicy: 'public',
   });
-  assert.equal(DEAL_SIGNALS_CALC_VERSION, '2');
+  assert.equal(DEAL_SIGNAL_SEMANTICS_REVISION, '3');
+  // The span gate is deliberately NOT a params key (params stay pinned).
+  assert.equal(RECORD_LOW_MIN_SPAN_DAYS, 14);
 });
 
 const MULTIBUY = {
@@ -57,7 +64,8 @@ const MULTIBUY = {
 function fixtureRecords() {
   return [
     productRec('paknsave:milk'), storeRec('paknsave:royaloak'),
-    // history-backed: 4 baseline samples at 300, current at 200
+    // history-backed record low: 4 baseline samples at 300, current at 200,
+    // spanning 29 days (>= the 14-day span gate).
     ...[30, 25, 20, 15].map(days =>
       offerRec('paknsave:milk', 'paknsave:royaloak', { regularCents: 300 }, { observedAt: daysAgoIso(days) })),
     offerRec('paknsave:milk', 'paknsave:royaloak', { regularCents: 200 }, { observedAt: daysAgoIso(1) }),
@@ -109,13 +117,16 @@ function expectedSignals(db, now) {
     includeAllTimeLows: true, pricePolicy: DEAL_SIGNAL_PARAMS.pricePolicy,
   })) {
     const dropPercent = sale.dropPercent || 0;
-    if (dropPercent <= 0 && !sale.isAllTimeLow) continue;
+    if (dropPercent <= 0 && !sale.isRecordLow) continue;
     out.push({
-      kind: sale.isAllTimeLow ? 'all_time_low' : 'history_drop',
+      kind: sale.isRecordLow ? 'observed_record_low' : 'history_drop',
       productId: sale.product.id,
       referenceCents: sale.baseline?.averageCents || sale.current?.cents || 0,
       regularCents: sale.regularCents ?? null,
       promotionData: sale.promotion ?? null,
+      observedSamples: sale.recordLow?.sampleCount ?? null,
+      observedFrom: sale.recordLow?.firstObservedAt ? Date.parse(sale.recordLow.firstObservedAt) : null,
+      observedTo: sale.recordLow?.lastObservedAt ? Date.parse(sale.recordLow.lastObservedAt) : null,
       currentCents: sale.current?.cents || 0,
       dropPercent,
       calculatedAt: sale.current?.observedAt || at,
@@ -140,6 +151,9 @@ function expectedSignals(db, now) {
       referenceCents: sale.regularCents || 0,
       regularCents: sale.regularCents ?? null,
       promotionData: claim ?? null,
+      observedSamples: null,
+      observedFrom: null,
+      observedTo: null,
       currentCents: sale.current?.cents || 0,
       dropPercent: claim?.savePercent ?? sale.savePercent ?? 0,
       calculatedAt: sale.current?.observedAt,
@@ -152,6 +166,8 @@ function storedSignals(db) {
   return db.prepare(`
     SELECT signal_kind AS kind, product_id AS productId, reference_cents AS referenceCents,
            regular_cents AS regularCents, promotion_data AS promotionData,
+           observed_samples AS observedSamples, observed_from AS observedFrom,
+           observed_to AS observedTo,
            current_cents AS currentCents, drop_percent AS dropPercent, calculated_at AS calculatedAt
     FROM deal_signals
   `).all().map(r => ({
@@ -181,17 +197,21 @@ test('rebuild-materialized deal_signals round-trip the materializer shaping (fix
     assert.deepEqual(actual, expected);
 
     const kinds = actual.map(s => s.kind).sort();
-    assert.deepEqual(kinds, ['advertised_only', 'advertised_only', 'advertised_only', 'advertised_only', 'all_time_low']);
+    assert.deepEqual(kinds, ['advertised_only', 'advertised_only', 'advertised_only', 'advertised_only', 'observed_record_low']);
     const byId = Object.fromEntries(actual.map(s => [s.productId, s]));
 
     // history-backed: reference_cents is the COMPUTED baseline; regular_cents
-    // is the retailer's own current regular; there is no promotion.
+    // is the retailer's own current regular; there is no promotion. The kind
+    // is record-scoped and carries its OWN evidence (#178).
     const milk = byId['paknsave:milk'];
-    assert.equal(milk.kind, 'all_time_low');
+    assert.equal(milk.kind, 'observed_record_low');
     assert.equal(milk.referenceCents, 300);
     assert.equal(milk.regularCents, 200);
     assert.equal(milk.promotionData, null);
     assert.equal(milk.currentCents, 200);
+    assert.equal(milk.observedSamples, 4, 'four prior observations support the record low');
+    assert.ok(milk.observedFrom < milk.observedTo, 'the observed range runs forward in time');
+    assert.ok(Date.now() - milk.observedTo < 2 * DAY, 'the range ends at the current observation');
 
     // advertised with a matching claim: drop_percent is the retailer's own.
     const bread = byId['ww:bread'];
@@ -199,6 +219,7 @@ test('rebuild-materialized deal_signals round-trip the materializer shaping (fix
     assert.equal(bread.regularCents, 250);
     assert.equal(bread.currentCents, 200);
     assert.equal(bread.dropPercent, 20);
+    assert.equal(bread.observedSamples, null, 'advertised rows carry no record evidence');
     assert.deepEqual(bread.promotionData, { type: 'SPECIAL', savePercent: 20 });
 
     // MULTIBUY: the whole typed record survives — threshold, total, description.
@@ -225,8 +246,66 @@ test('rebuild-materialized deal_signals round-trip the materializer shaping (fix
     // A member-only claim under the public policy is not a public deal.
     assert.equal(byId['ww:member'], undefined, 'member-only claim must not be a public deal');
 
+    // The persisted calc version is the DERIVED value, not a hand-written
+    // literal: a semantic change cannot reuse an old string (#178).
     const version = db.prepare("SELECT value FROM _meta WHERE key = 'deal_signals_calc_version'").get();
-    assert.equal(version?.value, DEAL_SIGNALS_CALC_VERSION);
+    assert.equal(version?.value, deriveDealSignalsCalcVersion(db));
+    assert.match(version.value, /^[a-f0-9]{64}$/);
+    // Every signal row carries the same derived version.
+    for (const row of db.prepare('SELECT DISTINCT calc_version AS v FROM deal_signals').all()) {
+      assert.equal(row.v, version.value);
+    }
+  } finally {
+    db.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('the derived calc version is stable across unchanged rebuilds', () => {
+  const a = buildFixtureDb(fixtureRecords());
+  const b = buildFixtureDb(fixtureRecords());
+  const dbA = new DatabaseSync(a.dbPath, { readOnly: true });
+  const dbB = new DatabaseSync(b.dbPath, { readOnly: true });
+  try {
+    const versionA = dbA.prepare("SELECT value FROM _meta WHERE key = 'deal_signals_calc_version'").get().value;
+    const versionB = dbB.prepare("SELECT value FROM _meta WHERE key = 'deal_signals_calc_version'").get().value;
+    assert.equal(versionA, versionB, 'unchanged inputs must produce the identical version');
+    assert.equal(versionA, deriveDealSignalsCalcVersion(dbA));
+  } finally {
+    dbA.close(); dbB.close();
+    rmSync(a.dir, { recursive: true, force: true });
+    rmSync(b.dir, { recursive: true, force: true });
+  }
+});
+
+test('the derived calc version is sensitive to every manifest input', () => {
+  const { dir, dbPath } = buildFixtureDb(fixtureRecords());
+  const db = new DatabaseSync(dbPath, { readOnly: true });
+  try {
+    const base = deriveDealSignalsCalcVersion(db);
+    // The real manifest must actually carry the real inputs — not a default
+    // that silently diverged from the materializer.
+    const manifest = buildDealSignalsVersionManifest(db);
+    assert.deepEqual(manifest.params, DEAL_SIGNAL_PARAMS);
+    assert.equal(manifest.semanticsRevision, DEAL_SIGNAL_SEMANTICS_REVISION);
+    assert.equal(manifest.includeAllTimeLows, true);
+    assert.equal(manifest.recordLowMinSpanDays, RECORD_LOW_MIN_SPAN_DAYS);
+    assert.ok(manifest.migrations.some(m => m.name === '003_observed_record_low'));
+
+    const variants = {
+      'a DEAL_SIGNAL_PARAMS value': { params: { ...DEAL_SIGNAL_PARAMS, minSamples: 4 } },
+      'the semantics revision': { semanticsRevision: 'changed' },
+      'analytics.js bytes': { analyticsSha256: 'a'.repeat(64) },
+      'deal-materialization.js bytes': { materializationSha256: 'b'.repeat(64) },
+      'the includeAllTimeLows argument': { includeAllTimeLows: false },
+      'a projection migration hash': {
+        migrations: manifest.migrations.map(m =>
+          m.name === '003_observed_record_low' ? { ...m, sqlHash: 'c'.repeat(64) } : m),
+      },
+    };
+    for (const [label, override] of Object.entries(variants)) {
+      assert.notEqual(deriveDealSignalsCalcVersion(db, override), base, `${label} must change the version`);
+    }
   } finally {
     db.close();
     rmSync(dir, { recursive: true, force: true });

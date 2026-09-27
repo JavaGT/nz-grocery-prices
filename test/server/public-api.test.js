@@ -837,9 +837,13 @@ describe('public API server', () => {
         assert.equal(deal.cents.regular, null);
         assert.equal(deal.claim, null);
         // 900c really is the lowest effective price on record (baselines are
-        // 1000c regular once dead promos are ignored), so all_time_low —
-        // NOT history_drop — is the correct classification here.
-        assert.equal(deal.signal.kind, 'all_time_low');
+        // 1000c regular once dead promos are ignored), so observed_record_low
+        // — NOT history_drop — is the correct classification here, and the
+        // signal carries the record verdict's own observed bounds (#178).
+        assert.equal(deal.signal.kind, 'observed_record_low');
+        assert.equal(deal.signal.observed.sampleCount, 3);
+        assert.ok(deal.signal.observed.from < deal.signal.observed.to);
+        assert.ok(deal.signal.observed.to, 'the observed range reaches the current observation');
       } finally {
         await srv.close();
       }

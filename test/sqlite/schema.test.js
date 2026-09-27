@@ -165,13 +165,22 @@ describe('schema migrations', () => {
     try {
       applyProjectionMigrations(db);
       const applied = getAppliedMigrations(db);
-      assert.equal(applied.length, 2);
+      assert.equal(applied.length, 3);
       assert.equal(applied[0].name, '001_initial');
       assert.equal(applied[1].name, '002_retailer_claim');
+      assert.equal(applied[2].name, '003_observed_record_low');
       // 002 must add the retailer's claim columns to a freshly-migrated DB.
       const cols = db.prepare('PRAGMA table_info(deal_signals)').all().map(c => c.name);
       assert.ok(cols.includes('regular_cents'), 'deal_signals gains regular_cents');
       assert.ok(cols.includes('promotion_data'), 'deal_signals gains promotion_data');
+      // 003 renames the low kind and adds the record evidence columns (#178).
+      assert.ok(cols.includes('observed_samples'), 'deal_signals gains observed_samples');
+      assert.ok(cols.includes('observed_from'), 'deal_signals gains observed_from');
+      assert.ok(cols.includes('observed_to'), 'deal_signals gains observed_to');
+      // The renamed kind is admitted and the old one is not.
+      const sql = db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='deal_signals'").get().sql;
+      assert.match(sql, /observed_record_low/);
+      assert.doesNotMatch(sql, /all_time_low/);
     } finally { db.close(); rmSync(dir, { recursive: true }); }
   });
 

@@ -71,6 +71,21 @@ export interface ArchiveSaleQuery extends HistorySaleOptions {
 
 // ---- Results ----
 
+/**
+ * The evidence behind an `observed_record_low` verdict (#178): a RECORD-scoped
+ * claim, never an all-time one. The current effective price is strictly below
+ * every earlier observed price for the same offer inside the evaluated window,
+ * and the prior observations span at least 14 days.
+ */
+export interface RecordLowEvidence {
+  /** Prior observations compared against (satisfies the minSamples gate). */
+  sampleCount: number;
+  /** Earliest qualifying prior observation, ISO instant. */
+  firstObservedAt: string;
+  /** The current observation, ISO instant. */
+  lastObservedAt: string;
+}
+
 /** A history-backed price drop for one offer. */
 export interface Sale {
   product: ProductInfo;
@@ -81,7 +96,10 @@ export interface Sale {
   baseline: { averageCents: number; sampleCount: number; days: number };
   dropPercent: number;
   previousLowCents: number;
-  isAllTimeLow: boolean;
+  /** True when the current price is a record low for this offer in-window. */
+  isRecordLow: boolean;
+  /** Present on every history-backed sale; the verdict's own evidence. */
+  recordLow: RecordLowEvidence;
   promotion?: PromotionInfo;
 }
 
@@ -124,7 +142,9 @@ export interface AgentFeedHistorySale {
   baselineAverageCents: number;
   baselineSampleCount: number;
   dropPercent: number;
-  isAllTimeLow: boolean;
+  isRecordLow: boolean;
+  /** The record verdict's own evidence (see RecordLowEvidence). */
+  recordLow: RecordLowEvidence;
   observedAt: string;
   promotion?: PromotionInfo;
 }

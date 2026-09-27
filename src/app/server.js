@@ -2,11 +2,11 @@ import { readFileSync, statSync, existsSync } from 'node:fs';
 import { extname, join, dirname, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gzipSync, brotliCompressSync } from 'node:zlib';
-import { DatabaseSync } from 'node:sqlite';
 import { ProjectionRepository } from '../sqlite/projection-repository.js';
+import { ProjectionReader } from './projection-reader.js';
 import { AppDatabase } from '../sqlite/app-db.js';
 import { Auth } from './auth.js';
-import { Server, parseAcceptEncoding } from '../server/server.js';
+import { Server, StatusError, parseAcceptEncoding } from '../server/server.js';
 import { createPublicHandlers } from '../server/handlers/public.js';
 import { createPrivateHandlers } from '../server/handlers/private.js';
 
@@ -253,42 +253,68 @@ function createAppServer() {
   const appDbPath = process.env.APP_DB || join(DATA_DIR, 'app.db');
   const jsonlPath = process.env.JSONL_PATH || join(DATA_DIR, 'prices.jsonl');
 
-  let projDb = null;
-  let projDbRef = null;
+  // The projection handle follows the file. The nightly rebuild publishes with
+  // an atomic rename (a NEW inode); a read-only handle opened once keeps
+  // reading the deleted file's rows silently, so a running server would serve
+  // stale data forever after a rebuild. ProjectionReader stats the path and
+  // re-opens the handle on identity change (#178).
+  const projectionReader = new ProjectionReader(pricesDbPath);
 
-  function getDb() { return projDbRef; }
+  // Fail closed only when the projection is genuinely unreadable (identity
+  // unknown or re-open failed). A transient failure retries on the next
+  // request; the error names the cause and the fix.
+  function getDb() {
+    try {
+      return projectionReader.getDb();
+    } catch (err) {
+      throw new StatusError(
+        503,
+        'PROJECTION_UNAVAILABLE',
+        `Projection database unavailable at ${pricesDbPath}: ${err.message}. ` +
+          `Run the nightly projection rebuild, then retry — the server re-opens the file automatically.`
+      );
+    }
+  }
 
   const appDb = new AppDatabase(appDbPath);
 
-  if (existsSync(pricesDbPath)) {
-    try {
-      projDb = new DatabaseSync(pricesDbPath, { readOnly: true });
-      projDbRef = projDb;
-    } catch (err) {
-      console.error('[server] Failed to open projection DB, serving degraded:', err.message);
-    }
-  } else {
-    console.warn('[server] prices.db not found, attempting rebuild...');
+  if (!existsSync(pricesDbPath)) {
+    console.warn('[server] projection DB not found, attempting rebuild...');
     try {
       const repo = new ProjectionRepository(jsonlPath, pricesDbPath);
       repo.rebuild({ force: false });
       repo.close();
-      projDb = new DatabaseSync(pricesDbPath, { readOnly: true });
-      projDbRef = projDb;
     } catch (err) {
       console.error('[server] Rebuild failed, serving degraded:', err.message);
     }
   }
 
   const auth = new Auth(appDb, { clock: () => Date.now() });
-  const server = new Server({ projDb, appDb, auth });
+  const server = new Server({ getProjDb: getDb, appDb, auth });
   const now = Date.now();
-  // Cheap change probe for the deals cache: when the projection is rebuilt
-  // (file replaced on disk), the cache drops immediately instead of waiting
-  // out the TTL. Note the read-only connection keeps serving the old inode
-  // until restart; the probe just avoids compounding that with cache lag.
+  // Deal-cache identity: the identity of the handle actually being read (inode
+  // + generation) plus the DERIVED calc version from _meta — NOT the path
+  // mtime, which changes on an inode swap but cannot see that the held handle
+  // is still serving the old inode.
+  let calcVersionCache = { generation: -1, value: null };
+  function projectionCalcVersion(db) {
+    if (calcVersionCache.generation === projectionReader.generation && calcVersionCache.value !== null) {
+      return calcVersionCache.value;
+    }
+    let value = null;
+    try {
+      value = db.prepare("SELECT value FROM _meta WHERE key = 'deal_signals_calc_version'").get()?.value ?? null;
+    } catch { value = null; }
+    calcVersionCache = { generation: projectionReader.generation, value };
+    return value;
+  }
   const dbSignature = () => {
-    try { return statSync(pricesDbPath).mtimeMs; } catch { return null; }
+    try {
+      const db = projectionReader.getDb();
+      return `${projectionReader.cacheIdentity}|${projectionCalcVersion(db) ?? 'unknown'}`;
+    } catch {
+      return null;
+    }
   };
   const publicHandlers = createPublicHandlers({ getDb, appDb, auth, clock: Date.now, startedAt: now, dbSignature });
   const privateHandlers = createPrivateHandlers({ auth, appDb, clock: Date.now });
@@ -318,7 +344,15 @@ function createAppServer() {
   server.setFallback(createStaticFallback(publicDir, console, { immutableAssets }));
   console.log(`[server] static assets: ${publicDir === distDir ? 'public-dist (immutable, content-hashed)' : 'public (dev mode)'}`);
 
-  return { server, appDb, projDb };
+  return {
+    server,
+    appDb,
+    projectionReader,
+    // Live handle for tests/benchmarks; null when the projection is unreadable.
+    get projDb() {
+      try { return projectionReader.getDb(); } catch { return null; }
+    },
+  };
 }
 
 function main() {
@@ -335,7 +369,7 @@ function main() {
     console.log('[server] Shutting down...');
     app.server.stop().then(() => {
       try { app.appDb.close(); } catch {}
-      try { app.projDb?.close(); } catch {}
+      try { app.projectionReader?.close(); } catch {}
       process.exit(0);
     });
   };

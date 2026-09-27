@@ -3,6 +3,21 @@ import { cloneJson } from "./archive-records.js";
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /**
+ * Minimum span, in days, from the earliest qualifying prior observation to
+ * the current one for a price to earn the `observed_record_low` verdict
+ * (#178). The corpus is ~30 days and the evaluated window is rolling, so
+ * "all time" is structurally unearnable; a record-scoped claim still needs
+ * enough elapsed evidence to be worth believing. Specific to the record-low
+ * verdict — `history_drop` has its own baseline rule and is unaffected.
+ *
+ * Deliberately its OWN export, not a `DEAL_SIGNAL_PARAMS` key: the params
+ * object is pinned verbatim by test/sqlite/deal-materialization.test.js and
+ * changing it is a semantic event. This constant is folded into the derived
+ * calc version through analytics.js' bytes.
+ */
+export const RECORD_LOW_MIN_SPAN_DAYS = 14;
+
+/**
  * Single source of truth for effective-price semantics. Exported so the
  * server's price-history projection (getProductHistory) can pick one scalar
  * per observation with the SAME rule the deals path uses — a second
@@ -147,12 +162,15 @@ export function calculateSales(observations, query = {}) {
     let baselineSum = 0;
     let baselineCount = 0;
     let previousLowCents = Infinity;
+    let firstQualifyingMs = null;
     for (let index = 0; index < timed.length - 1; index += 1) {
       const [observedMs, observation] = timed[index];
       const cents = selectEffectivePrice(observation, { pricePolicy, atMs: observedMs }).cents;
       if (observedMs >= baselineStart) {
         baselineSum += cents;
         baselineCount += 1;
+        // `timed` is ascending, so the first qualifying prior is the earliest.
+        if (firstQualifyingMs === null) firstQualifyingMs = observedMs;
       }
       if (cents < previousLowCents) {
         previousLowCents = cents;
@@ -165,9 +183,22 @@ export function calculateSales(observations, query = {}) {
       atMs: currentAtMs
     });
     const dropPercent = ((average - current.cents) / average) * 100;
-    const isAllTimeLow = current.cents < previousLowCents;
+    // `observed_record_low` is a RECORD-scoped claim, never an all-time one:
+    // the current effective price must be strictly below every earlier
+    // observed price for this same offer inside the evaluated window, AND the
+    // supporting prior observations must span at least RECORD_LOW_MIN_SPAN_DAYS
+    // from the earliest qualifying prior to the current one. The sample floor
+    // is the shared `minSamples` gate already applied above. A row that fails
+    // the span gate keeps its drop verdict and may still qualify as
+    // `history_drop`; it simply loses the low label.
+    const observedSpanDays = firstQualifyingMs === null
+      ? 0
+      : (currentAtMs - firstQualifyingMs) / DAY_MS;
+    const isRecordLow =
+      current.cents < previousLowCents &&
+      observedSpanDays >= RECORD_LOW_MIN_SPAN_DAYS;
 
-    if (dropPercent < minDropPercent && !(includeAllTimeLows && isAllTimeLow)) continue;
+    if (dropPercent < minDropPercent && !(includeAllTimeLows && isRecordLow)) continue;
 
     sales.push({
       product: cloneJson(currentEntry[1].product),
@@ -188,7 +219,18 @@ export function calculateSales(observations, query = {}) {
       },
       dropPercent: roundPercent(dropPercent),
       previousLowCents,
-      isAllTimeLow,
+      isRecordLow,
+      // The record verdict's OWN evidence (#178): how many prior observations
+      // support it and the ACTUAL first/last observed instants of the
+      // evaluated series — never a configured floor, never "all time". The
+      // span gate reads the same first instant it exposes here.
+      recordLow: {
+        sampleCount: baselineCount,
+        firstObservedAt: firstQualifyingMs === null
+          ? null
+          : new Date(firstQualifyingMs).toISOString(),
+        lastObservedAt: currentEntry[1].observedAt,
+      },
       promotion: currentEntry[1].promotion
         ? cloneJson(currentEntry[1].promotion)
         : undefined
@@ -347,7 +389,8 @@ export function toAgentFeed(sales, generatedAt, ongoingSales = []) {
       baselineAverageCents: sale.baseline.averageCents,
       baselineSampleCount: sale.baseline.sampleCount,
       dropPercent: sale.dropPercent,
-      isAllTimeLow: sale.isAllTimeLow,
+      isRecordLow: sale.isRecordLow,
+      recordLow: sale.recordLow,
       observedAt: sale.current.observedAt,
       promotion: sale.promotion
     }))

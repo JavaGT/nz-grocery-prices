@@ -4,7 +4,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { createHash } from 'node:crypto';
 import { classifyParsedRecord } from '../archive-records.js';
 import { applyProjectionMigrations } from './schema.js';
-import { materializeDealSignals, DEAL_SIGNALS_CALC_VERSION } from './deal-materialization.js';
+import { materializeDealSignals, deriveDealSignalsCalcVersion } from './deal-materialization.js';
 
 /** Inode/content-size/high-resolution timestamp signature for change detection. */
 function statSignature(filePath) {
@@ -348,12 +348,17 @@ export class ProjectionRepository {
       // run the runtime analytics over the freshly inserted rows and store
       // one row per surviving offer signal. Must run AFTER the insert phase
       // commits (it queries products/contexts/offers) and BEFORE publish.
-      const signals = materializeDealSignals(tmpDb, { now: Date.now() });
+      // Derive the calculation identity from the manifest (params + explicit
+      // includeAllTimeLows + semantics revision + both source files' bytes +
+      // the ordered applied migrations). Derived, never hand-bumped (#178).
+      const calcVersion = deriveDealSignalsCalcVersion(tmpDb);
+      const signals = materializeDealSignals(tmpDb, { now: Date.now(), calcVersion });
       const insertSignal = tmpDb.prepare(`
         INSERT INTO deal_signals(product_id, context_id, signal_kind, calc_version,
           baseline_window_days, min_samples, price_policy, reference_cents,
-          regular_cents, promotion_data, current_cents, drop_percent, calculated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          regular_cents, promotion_data, observed_samples, observed_from, observed_to,
+          current_cents, drop_percent, calculated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `);
       tmpDb.exec('BEGIN IMMEDIATE');
       try {
@@ -362,6 +367,7 @@ export class ProjectionRepository {
             s.product_id, s.context_id, s.signal_kind, s.calc_version,
             s.baseline_window_days, s.min_samples, s.price_policy,
             s.reference_cents, s.regular_cents, s.promotion_data,
+            s.observed_samples ?? null, s.observed_from ?? null, s.observed_to ?? null,
             s.current_cents, s.drop_percent, s.calculated_at
           );
         }
@@ -373,7 +379,7 @@ export class ProjectionRepository {
       // recorded so the published DB advertises which computation produced
       // the signal rows
       tmpDb.prepare("INSERT OR REPLACE INTO _meta(key, value) VALUES(?, ?)").run(
-        'deal_signals_calc_version', DEAL_SIGNALS_CALC_VERSION
+        'deal_signals_calc_version', calcVersion
       );
 
       const metaStmt = tmpDb.prepare("INSERT OR REPLACE INTO _meta(key, value) VALUES(?, ?)");

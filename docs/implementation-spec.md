@@ -278,12 +278,17 @@ CREATE TABLE IF NOT EXISTS deal_signals (
   id                  INTEGER PRIMARY KEY AUTOINCREMENT,
   product_id          TEXT NOT NULL,
   context_id          INTEGER NOT NULL REFERENCES price_contexts(id),
-  signal_kind         TEXT NOT NULL CHECK(signal_kind IN ('history_drop','all_time_low','advertised_only')),
-  calc_version        TEXT NOT NULL,     -- analytics algorithm version
+  signal_kind         TEXT NOT NULL CHECK(signal_kind IN ('history_drop','observed_record_low','advertised_only')),
+  calc_version        TEXT NOT NULL,     -- DERIVED analytics identity (#178), never a literal
   baseline_window_days INTEGER NOT NULL,
   min_samples         INTEGER NOT NULL,
   price_policy        TEXT NOT NULL,
   reference_cents     INTEGER NOT NULL,
+  regular_cents       INTEGER,           -- retailer's own regular (#176/#177)
+  promotion_data      TEXT,              -- typed promotion verbatim (#176/#177)
+  observed_samples    INTEGER,           -- record verdict evidence (#178)
+  observed_from       INTEGER,
+  observed_to         INTEGER,
   current_cents       INTEGER NOT NULL,
   drop_percent        REAL,
   calculated_at       INTEGER NOT NULL

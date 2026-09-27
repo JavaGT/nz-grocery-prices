@@ -108,6 +108,7 @@ export class CachedResponse {
 export class Server {
   #server = null;
   #projDb = null;
+  #getProjDb = null;
   #appDb = null;
   #auth = null;
   #log;
@@ -119,16 +120,30 @@ export class Server {
   // bodies (see #respondCached).
   #bodyCache = new Map();
   // The _meta read runs at most once per JSON response; one prepared
-  // statement for the process instead of a re-prepare per request (the
-  // projection connection is read-only and its schema never changes).
+  // statement per live projection handle instead of a re-prepare per request.
+  // The handle can be re-opened under us when the projection is rebuilt
+  // (#178), so the statement is re-prepared whenever the handle changes — a
+  // statement prepared on a closed handle would throw.
   #metaStatement = null;
+  #metaDb = null;
 
-  constructor({ projDb, appDb, auth, logger = console, clock = Date.now } = {}) {
+  // `projDb` is a fixed handle; `getProjDb` is a live accessor used when the
+  // handle can be re-opened after a rebuild (src/app/projection-reader.js).
+  // When both are supplied the accessor wins.
+  constructor({ projDb, getProjDb, appDb, auth, logger = console, clock = Date.now } = {}) {
     this.#projDb = projDb;
+    this.#getProjDb = typeof getProjDb === 'function' ? getProjDb : null;
     this.#appDb = appDb;
     this.#auth = auth;
     this.#log = logger;
     this.#clock = clock;
+  }
+
+  #liveProjDb() {
+    if (this.#getProjDb) {
+      try { return this.#getProjDb(); } catch { return null; }
+    }
+    return this.#projDb;
   }
 
   get(path, handler) { return this.#route('GET', path, handler); }
@@ -175,9 +190,13 @@ export class Server {
   }
 
   #projMeta() {
-    if (!this.#projDb) return { exists: false };
+    const db = this.#liveProjDb();
+    if (!db) return { exists: false };
     try {
-      this.#metaStatement ??= this.#projDb.prepare('SELECT key, value FROM _meta');
+      if (this.#metaDb !== db) {
+        this.#metaStatement = db.prepare('SELECT key, value FROM _meta');
+        this.#metaDb = db;
+      }
       const rows = this.#metaStatement.all();
       const m = Object.fromEntries(rows.map(r => [r.key, r.value]));
       return {
@@ -307,7 +326,7 @@ export class Server {
         query: queryObj,
         body,
         requestId,
-        projection: this.#projDb,
+        projection: this.#liveProjDb(),
         appDb: this.#appDb,
         auth: this.#auth,
         clock: this.#clock,

@@ -1,6 +1,7 @@
 # Pilot-10 P0 — the record-low contract: rename, span gate, derived version, live reader (#178)
 
 **Status:** complete.
+**Commit:** `db38721`.
 **Issue:** #178.
 **Scope:** the deal-signal low verdict was `all_time_low`, a claim the archive
 cannot earn at any gate; its evidence was computed then thrown away; its

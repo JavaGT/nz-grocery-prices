@@ -1,17 +1,6 @@
 import { el, clear, qs } from '../utils/dom.js';
-import { formatShortDate } from '../utils/format.js';
-import { createProductCard, createSkeletonCard, createEmptyState, createErrorState, createFreshnessBanner } from '../components/card.js';
+import { createProductCard, createSkeletonCard, createEmptyState, createErrorState, createFreshnessBanner, signalLabel } from '../components/card.js';
 import { openDetailDialog } from '../components/detail-dialog.js';
-
-// The record verdict is record-scoped, never "all-time": show the ACTUAL
-// observed bounds the verdict rests on ("Aug 27–Sep 26"), taken from the
-// signal's own evidence (#178). Returns null when the evidence is absent.
-function observedRangeLabel(observed) {
-  if (!observed || !observed.from) return null;
-  const from = formatShortDate(observed.from);
-  const to = observed.to ? formatShortDate(observed.to) : null;
-  return to && to !== from ? `${from}\u2013${to}` : from;
-}
 
 // The API deal shape is nested (product / priceContext / signal / cents);
 // cards and the detail dialog read a flat shape (browse.js maps products
@@ -31,12 +20,7 @@ function dealToCard(deal) {
     baselineCents: deal.signal.baselineCents ?? null,
     imageUrl: deal.product.imageUrl,
     observedAt: deal.calculatedAt,
-    signalLabel: deal.signal.kind === 'advertised_only' ? 'On special'
-      : deal.signal.kind === 'observed_record_low'
-        ? (observedRangeLabel(deal.signal.observed)
-            ? `Lowest observed \u00b7 ${observedRangeLabel(deal.signal.observed)}`
-            : 'Lowest observed')
-      : 'Price drop',
+    signalLabel: signalLabel(deal.signal),
     suspect: deal.signal.suspect === true,
   };
 }

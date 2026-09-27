@@ -1,5 +1,28 @@
 import { el } from '../utils/dom.js';
-import { formatCents, formatDropPercent, formatRelativeTime, freshnessLevel, retailerColor as rc, retailerLabel } from '../utils/format.js';
+import { formatCents, formatDropPercent, formatRelativeTime, formatShortDate, freshnessLevel, retailerColor as rc, retailerLabel } from '../utils/format.js';
+
+// The record verdict is record-scoped, never "all-time": show the ACTUAL
+// observed bounds the verdict rests on ("Aug 27–Sep 26"), taken from the
+// signal's own evidence (#178). Returns null when the evidence is absent.
+function observedRangeLabel(observed) {
+  if (!observed || !observed.from) return null;
+  const from = formatShortDate(observed.from);
+  const to = observed.to ? formatShortDate(observed.to) : null;
+  return to && to !== from ? `${from}\u2013${to}` : from;
+}
+
+// Badge text for a materialised record verdict (#178/#160). Shared by the
+// deals grid and the browse Ledger so the two surfaces label one verdict the
+// same way. Returns null when there is no signal to label.
+export function signalLabel(signal) {
+  if (!signal) return null;
+  if (signal.kind === 'advertised_only') return 'On special';
+  if (signal.kind === 'observed_record_low') {
+    const range = observedRangeLabel(signal.observed);
+    return range ? `Lowest observed \u00b7 ${range}` : 'Lowest observed';
+  }
+  return 'Price drop';
+}
 
 export function createProductCard(offer, opts = {}) {
   const { onClick, onWatch } = opts;

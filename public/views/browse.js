@@ -1,6 +1,30 @@
 import { el, clear, qs } from '../utils/dom.js';
-import { createProductCard, createSkeletonCard, createEmptyState, createErrorState } from '../components/card.js';
+import { createProductCard, createSkeletonCard, createEmptyState, createErrorState, signalLabel } from '../components/card.js';
 import { openDetailDialog } from '../components/detail-dialog.js';
+
+// The API listing row now carries the three figures the contract defines
+// (#160): the pay price (`cents.current`, chosen by the server's canonical
+// selectEffectivePrice), the retailer's typed claim, and the record verdict.
+// Card props read the same flat shape the deals grid uses. `claim` is always
+// present (null when the retailer stated no promotion) so the card's
+// claim-aware branch renders an em-dash instead of inventing a was-price.
+function productToCard(product) {
+  return {
+    productId: product.id,
+    productName: product.name,
+    retailer: product.retailerId,
+    storeName: product.storeName || product.retailerName,
+    currentCents: product.cents?.current ?? null,
+    regularCents: product.claim ? product.claim.regularCents : null,
+    claim: product.claim ?? null,
+    baselineCents: product.signal?.baselineCents ?? null,
+    imageUrl: product.imageUrl,
+    observedAt: product.observedAt || product.updatedAt,
+    priceKind: product.priceKind,
+    signalLabel: signalLabel(product.signal),
+    sourceLabel: 'Live collection',
+  };
+}
 
 export function renderBrowse(container, api, params) {
   clear(container);
@@ -113,17 +137,7 @@ export function renderBrowse(container, api, params) {
 
       if (!append) gridWrap.innerHTML = '';
       for (const product of state.data.products || []) {
-        gridWrap.appendChild(createProductCard({
-          productId: product.id,
-          productName: product.name,
-          retailer: product.retailer,
-          storeName: product.storeName || product.retailer,
-          currentCents: product.currentCents,
-          regularCents: product.regularCents,
-          imageUrl: product.imageUrl,
-          observedAt: product.updatedAt || product.lastSeenAt,
-          sourceLabel: 'Live collection',
-        }, {
+        gridWrap.appendChild(createProductCard(productToCard(product), {
           onClick: (d) => openDetailDialog(d, api),
         }));
       }

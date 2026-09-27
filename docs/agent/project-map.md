@@ -85,9 +85,13 @@ it. `deal_signals` is a rebuild-populated cache of analytics output
 (DECISIONLOG 2026-09-06, owner-approved; see
 `src/sqlite/deal-materialization.js`); `/api/deals` serves those rows
 directly via `defaultQueryDealSignals` (handler switch landed `e58303b`) —
-no runtime analytics on the request path. Each signal row also carries the
-retailer's own claim: `regular_cents` (the retailer's regular price) and
-`promotion_data` (the typed promotion verbatim). `reference_cents` is the
+no runtime analytics on the request path. The browse listing
+(`GET /api/products`) likewise reads `deal_signals` (plus `offer_revisions`)
+page-locally — two indexed probes for the page's product ids, never a join
+over the corpus — so a row carries its pay price, the retailer's typed claim
+and the record verdict without a per-row follow-up request (#160). Each signal
+row also carries the retailer's own claim: `regular_cents` (the retailer's
+regular price) and `promotion_data` (the typed promotion verbatim). `reference_cents` is the
 COMPUTED 90-day baseline — served as `signal.baselineCents`, never as a
 was-price (#176/#177; migration `002_retailer_claim.sql`). The low kind is
 `observed_record_low` (never `all_time_low`) with its own observed-bounds

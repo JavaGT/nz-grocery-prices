@@ -35,14 +35,37 @@ export function openDetailDialog(offer, api) {
   }
   panel.appendChild(meta);
 
+  // Deals dialogs pass `claim` (null when the retailer stated no promotion);
+  // browse/watchlist dialogs do not and keep the legacy rendering.
+  const claimAware = offer.claim !== undefined;
+  const claim = offer.claim || null;
   const priceRow = el('div', { className: 'dialog-price-row' });
   priceRow.appendChild(el('span', { className: 'dialog-price' }, formatCents(offer.currentCents)));
-  if (offer.regularCents && offer.regularCents !== offer.currentCents) {
+  if (claimAware) {
+    const claimWas = claim && offer.regularCents != null && offer.regularCents !== offer.currentCents;
+    if (claimWas) {
+      priceRow.appendChild(el('span', { className: 'dialog-was' }, formatCents(offer.regularCents)));
+      const savePct = claim.savePercent != null ? Math.round(claim.savePercent) : null;
+      if (savePct != null && savePct > 0) {
+        priceRow.appendChild(el('span', { className: 'dialog-save' }, `Save ${savePct}%`));
+      }
+    } else {
+      // No typed promotion: no was-price, no discount — an em-dash.
+      priceRow.appendChild(el('span', { className: 'dialog-was dialog-was--none' }, '\u2014'));
+    }
+  } else if (offer.regularCents && offer.regularCents !== offer.currentCents) {
     priceRow.appendChild(el('span', { className: 'dialog-was' }, formatCents(offer.regularCents)));
     const drop = formatDropPercent(offer.currentCents, offer.regularCents);
     if (drop) priceRow.appendChild(el('span', { className: 'dialog-save' }, `Save ${drop}%`));
   }
   panel.appendChild(priceRow);
+
+  // The record verdict: our own 90-day average, labelled as such. Never a
+  // struck was-price, never the retailer's claim (#176).
+  if (claimAware && offer.baselineCents != null && offer.baselineCents !== offer.currentCents) {
+    panel.appendChild(el('div', { className: 'dialog-baseline' },
+      `Our 90-day average: ${formatCents(offer.baselineCents)} (computed from observed prices, not a retailer price)`));
+  }
 
   if (offer.signalLabel) {
     panel.appendChild(el('div', { className: 'dialog-signal' }, offer.signalLabel));
@@ -53,7 +76,15 @@ export function openDetailDialog(offer, api) {
       '\u26a0 Flagged for audit \u2014 this discount looks implausible'));
   }
 
-  if (offer.promotionData) {
+  if (claimAware && claim) {
+    // Quote the retailer's typed promotion verbatim, including a MULTIBUY's
+    // description/threshold (#177).
+    const bits = [claim.type || 'Promotion'];
+    if (claim.threshold != null && claim.description) bits.push(claim.description);
+    else if (claim.savePercent != null) bits.push(`save ${claim.savePercent}%`);
+    panel.appendChild(el('div', { className: 'dialog-promo' }, bits.join(' \u2014 ')));
+  } else if (offer.promotionData) {
+    // Legacy callers may still pass a raw promotion blob.
     const prom = typeof offer.promotionData === 'string' ? JSON.parse(offer.promotionData) : offer.promotionData;
     panel.appendChild(el('div', { className: 'dialog-promo' },
       (prom.type || 'Promotion') + (prom.savePercent ? ` \u2014 save ${prom.savePercent}%` : '')

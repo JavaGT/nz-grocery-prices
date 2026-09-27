@@ -76,6 +76,8 @@ export interface Sale {
   product: ProductInfo;
   store: Store;
   current: { cents: number; kind: EffectivePriceKind; observedAt: string };
+  /** The retailer's own regular price on the current observation (not a baseline). */
+  regularCents: number;
   baseline: { averageCents: number; sampleCount: number; days: number };
   dropPercent: number;
   previousLowCents: number;

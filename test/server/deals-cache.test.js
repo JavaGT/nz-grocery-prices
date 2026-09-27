@@ -16,16 +16,22 @@ const NOW = 1_700_000_000_000;
 function signalRows() {
   return [
     {
+      // history-backed: reference_cents is the COMPUTED baseline; there is no
+      // typed promotion, so no was-price and no discount (#176/#177).
       signal_kind: 'history_drop',
-      reference_cents: 300, current_cents: 200, drop_percent: 33.33,
+      reference_cents: 300, regular_cents: 250, promotion_data: null,
+      current_cents: 200, drop_percent: 33.33,
       calculated_at: NOW - 1 * HOUR, price_policy: 'public',
       product_id: 'ps:milk-1', product_name: 'Milk 1L', product_brand: 'Anchor',
       product_category: 'dairy', product_image: null,
       retailer_id: 'paknsave', store_id: 'ps-royal-oak', store_name: 'Royal Oak',
     },
     {
+      // advertised: the retailer's own claim is carried verbatim.
       signal_kind: 'advertised_only',
-      reference_cents: 250, current_cents: 200, drop_percent: 20,
+      reference_cents: 250, regular_cents: 250,
+      promotion_data: JSON.stringify({ type: 'SPECIAL', savePercent: 20, saveCents: 50 }),
+      current_cents: 200, drop_percent: 20,
       calculated_at: NOW - 1 * HOUR, price_policy: 'public',
       product_id: 'ww:bread-1', product_name: 'Bread', product_brand: 'Vogel',
       product_category: 'bakery', product_image: null,
@@ -213,18 +219,32 @@ test('mapped deals expose the signal contract the SPA expects', async () => {
   const milk = body.historyBacked[0];
   assert.deepEqual(
     Object.keys(milk).sort(),
-    ['calculatedAt', 'cents', 'priceContext', 'product', 'signal'],
+    ['calculatedAt', 'cents', 'claim', 'priceContext', 'product', 'signal'],
   );
   assert.equal(milk.signal.kind, 'history_drop');
   assert.equal(milk.signal.policy, 'public');
   assert.equal(milk.signal.dropPercent, 33.33);
-  assert.equal(milk.signal.referenceCents, 300);
+  // The computed baseline is its own field, labelled as a baseline — it is
+  // never served as `cents.regular` (#176).
+  assert.equal(milk.signal.baselineCents, 300);
   assert.equal(milk.signal.currentCents, 200);
-  assert.equal(milk.signal.savingsText, '33% off');
-  assert.equal(milk.cents.regular, 300);
+  assert.equal(milk.signal.savingsText, '33% below baseline');
+  // No typed promotion: no was-price (cents.regular null), no claim.
+  assert.equal(milk.cents.regular, null);
   assert.equal(milk.cents.current, 200);
+  assert.equal(milk.claim, null);
   assert.equal(milk.priceContext.retailerName, "PAK'nSAVE");
   assert.equal(new Date(milk.calculatedAt).getTime(), NOW - 1 * HOUR);
+
+  // Advertised: the was-price is the retailer's own regular, and the claim is
+  // the retailer's typed promotion, quoted verbatim.
+  const bread = body.advertised[0];
+  assert.equal(bread.signal.kind, 'advertised_only');
+  assert.equal(bread.signal.baselineCents, null);
+  assert.equal(bread.cents.regular, 250);
+  assert.equal(bread.claim.type, 'SPECIAL');
+  assert.equal(bread.claim.savePercent, 20);
+  assert.equal(bread.claim.saveCents, 50);
 });
 
 test('anonymous responses are CachedResponse; tiered responses stay plain', async () => {

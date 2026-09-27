@@ -1,0 +1,29 @@
+-- 002: split the retailer's own claim from the computed baseline on
+-- deal_signals (#176, #177).
+--
+-- Before this migration one column carried two incompatible meanings:
+-- reference_cents was the COMPUTED 90-day baseline average for
+-- history_drop/all_time_low but the retailer's own regularCents for
+-- advertised_only. /api/deals served it as `cents.regular` and the card
+-- struck it through as a was-price, so a permanent price cut read as a
+-- discount that no retailer ever claimed (5,776 signals, 49.6%).
+--
+-- deal_signals also had nowhere to carry data.promotion, which the projection
+-- keeps verbatim in offer_revisions.promotion_data but the materialiser
+-- reduced to scalars — losing type, memberOnly and MULTIBUY threshold /
+-- description, and re-deriving savePercent by subtraction (4,563 of 5,661
+-- advertised rows disagreed with the retailer's own figure).
+--
+-- After this migration:
+--   reference_cents  the COMPUTED 90-day baseline (record verdict, never a
+--                    was-price; surfaced as signal.baselineCents)
+--   regular_cents    the retailer's OWN regular price from the signal's
+--                    current observation
+--   promotion_data   the typed promotion record verbatim (type, memberOnly,
+--                    saveCents, savePercent, MULTIBUY threshold/totalCents/
+--                    description)
+--
+-- Both new columns are nullable: a signal with no typed promotion has no
+-- claim — no was-price, no discount.
+ALTER TABLE deal_signals ADD COLUMN regular_cents INTEGER;
+ALTER TABLE deal_signals ADD COLUMN promotion_data TEXT;

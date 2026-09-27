@@ -14,7 +14,14 @@ export class FakeNode {
     this.children = [];
     this.parentNode = null;
     this.dataset = {};
-    this.style = {};
+    // Real CSSStyleDeclaration supports setProperty/getPropertyValue (used for
+    // CSS custom properties like --brand-color); the fake keeps values as own
+    // enumerable props so Object.assign(style, {...}) still works.
+    const style = {
+      setProperty(key, value) { style[key] = String(value); },
+      getPropertyValue(key) { return style[key] ?? ''; },
+    };
+    this.style = style;
     this.attrs = {};
     this.listeners = new Map();
     this.open = false;

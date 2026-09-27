@@ -165,8 +165,13 @@ describe('schema migrations', () => {
     try {
       applyProjectionMigrations(db);
       const applied = getAppliedMigrations(db);
-      assert.equal(applied.length, 1);
+      assert.equal(applied.length, 2);
       assert.equal(applied[0].name, '001_initial');
+      assert.equal(applied[1].name, '002_retailer_claim');
+      // 002 must add the retailer's claim columns to a freshly-migrated DB.
+      const cols = db.prepare('PRAGMA table_info(deal_signals)').all().map(c => c.name);
+      assert.ok(cols.includes('regular_cents'), 'deal_signals gains regular_cents');
+      assert.ok(cols.includes('promotion_data'), 'deal_signals gains promotion_data');
     } finally { db.close(); rmSync(dir, { recursive: true }); }
   });
 

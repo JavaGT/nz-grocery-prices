@@ -3,6 +3,10 @@ import { formatCents, formatDropPercent, formatRelativeTime, freshnessLevel, ret
 
 export function createProductCard(offer, opts = {}) {
   const { onClick, onWatch } = opts;
+  // Deals cards always pass `claim` (null when the retailer stated no
+  // promotion); browse/watchlist cards do not and keep the legacy rendering.
+  const claimAware = offer.claim !== undefined;
+  const claim = offer.claim || null;
   const dropPct = formatDropPercent(offer.currentCents, offer.regularCents);
   const freshness = freshnessLevel(offer.observedAt);
 
@@ -57,11 +61,30 @@ export function createProductCard(offer, opts = {}) {
 
   const priceBox = el('div', { className: 'pc-pricebox' });
   priceBox.appendChild(el('span', { className: 'pc-now' }, formatCents(offer.currentCents)));
-  if (offer.regularCents != null && offer.regularCents !== offer.currentCents) {
+
+  if (claimAware) {
+    const claimWas = claim && offer.regularCents != null && offer.regularCents !== offer.currentCents;
+    if (claimWas) {
+      priceBox.appendChild(el('span', {
+        className: 'pc-was',
+        title: "The retailer's own regular price for this observation",
+      }, formatCents(offer.regularCents)));
+      // Quote the retailer's own savePercent verbatim; never re-derive it.
+      const claimSavePct = claim.savePercent != null ? Math.round(claim.savePercent) : null;
+      if (claimSavePct != null && claimSavePct > 0) {
+        priceBox.appendChild(el('span', { className: 'pc-save' }, `\u2212${claimSavePct}%`));
+      }
+    } else {
+      // No typed promotion => no was-price and no discount. An em-dash, never
+      // a fabricated number (AGENTS.md honesty rules; #176/#177).
+      priceBox.appendChild(el('span', { className: 'pc-was pc-was--none' }, '\u2014'));
+    }
+  } else if (offer.regularCents != null && offer.regularCents !== offer.currentCents) {
+    // Legacy surfaces (browse/watchlist) carry a plain regularCents.
     priceBox.appendChild(el('span', { className: 'pc-was' }, formatCents(offer.regularCents)));
-  }
-  if (dropPct != null && dropPct > 0) {
-    priceBox.appendChild(el('span', { className: 'pc-save' }, `\u2212${dropPct}%`));
+    if (dropPct != null && dropPct > 0) {
+      priceBox.appendChild(el('span', { className: 'pc-save' }, `\u2212${dropPct}%`));
+    }
   }
   if (offer.suspect) {
     priceBox.appendChild(el('span', {
@@ -70,6 +93,15 @@ export function createProductCard(offer, opts = {}) {
     }, '\u26a0 Audit'));
   }
   body.appendChild(priceBox);
+
+  // The record verdict: our own 90-day average, labelled as a baseline. It is
+  // never a struck-through was-price and never presented as the retailer's.
+  if (claimAware && offer.baselineCents != null && offer.baselineCents !== offer.currentCents) {
+    body.appendChild(el('span', {
+      className: 'pc-baseline',
+      title: 'Our 90-day average of observed prices \u2014 not a retailer price',
+    }, `90-day avg ${formatCents(offer.baselineCents)}`));
+  }
 
   if (offer.priceKind) {
     const kindLabels = { regular: 'Shelf price', promo: 'Special', member: 'Member price' };

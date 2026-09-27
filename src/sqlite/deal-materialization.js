@@ -4,11 +4,17 @@ import { calculateSales, calculateOngoingSales } from '../analytics.js';
 // the rebuild runs the SAME analytics the runtime /api/deals path used, with
 // the SAME parameter set, and stores one row per surviving offer signal.
 // Row semantics: calculated_at is the CURRENT OBSERVATION's epoch (exposed as
-// calculatedAt by the response), reference/current/drop mirror the signal
-// fields the response derives. /api/deals serves these rows directly
-// (landed e58303b); DEAL_SIGNAL_PARAMS are pinned by the parity test
+// calculatedAt by the response); reference_cents is the COMPUTED 90-day
+// baseline (a record verdict — never a was-price); regular_cents is the
+// retailer's OWN regular price and promotion_data is its typed claim verbatim
+// (#176/#177). /api/deals serves these rows directly (landed e58303b);
+// DEAL_SIGNAL_PARAMS are pinned by the parity test
 // test/sqlite/deal-materialization.test.js — change them only with the test.
-export const DEAL_SIGNALS_CALC_VERSION = '1';
+//
+// calc version 2 (was 1): the row gained the retailer's claim columns
+// (regular_cents, promotion_data) and the advertised drop_percent is now the
+// retailer's own savePercent, quoted verbatim rather than re-derived.
+export const DEAL_SIGNALS_CALC_VERSION = '2';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -45,6 +51,11 @@ export function queryDealObservations(db, fromMs, toMs) {
     const isAdvertisedDeal = r.price_promo_cents != null && r.price_promo_cents < r.price_regular_cents;
     const isMemberDeal = r.price_member_cents != null && r.price_member_cents < r.price_regular_cents;
     const hasReduction = isAdvertisedDeal || isMemberDeal;
+    // A typed promotion is a retailer claim in its own right even without a
+    // per-unit reduction (e.g. MULTIBUY "2 for $10"), so it is attached
+    // whenever present — the old `hasReduction &&` gate silently discarded
+    // 4,679 reduction-free claims (#177) and the whole record is lost.
+    const hasPromotion = r.promotion_data != null;
     const observedAtIso = new Date(r.observed_at).toISOString();
     const observation = {
       product: {
@@ -67,9 +78,9 @@ export function queryDealObservations(db, fromMs, toMs) {
       },
       observedAt: observedAtIso,
       lastSeenAt: observedAtIso,
-      isOnSpecial: hasReduction,
+      isOnSpecial: hasReduction || hasPromotion,
     };
-    if (hasReduction && r.promotion_data) observation.promotion = JSON.parse(r.promotion_data);
+    if (hasPromotion) observation.promotion = JSON.parse(r.promotion_data);
     return observation;
   });
 
@@ -105,7 +116,13 @@ export function materializeDealSignals(db, { now }) {
       product_id: sale.product.id,
       context_id: contextByKey.get(`${sale.product.id}\u0000${sale.store.id}`),
       signal_kind: sale.isAllTimeLow ? 'all_time_low' : 'history_drop',
+      // The computed 90-day baseline is the RECORD VERDICT, not a was-price:
+      // the API exposes it as signal.baselineCents and the UI labels it as an
+      // average. The retailer's own figures ride alongside in regular_cents /
+      // promotion_data.
       reference_cents: sale.baseline?.averageCents || sale.current?.cents || 0,
+      regular_cents: sale.regularCents ?? null,
+      promotion_data: sale.promotion ? JSON.stringify(sale.promotion) : null,
       current_cents: sale.current?.cents || 0,
       drop_percent: dropPercent,
       calculated_at: Date.parse(sale.current?.observedAt || at),
@@ -117,16 +134,35 @@ export function materializeDealSignals(db, { now }) {
     freshWithinDays: DEAL_SIGNAL_PARAMS.freshWithinDays,
     pricePolicy: DEAL_SIGNAL_PARAMS.pricePolicy,
   })) {
-    const savePercent = sale.savePercent || 0;
-    if (savePercent <= 0) continue;
+    const claim = sale.promotion;
+    const hasReduction = sale.current?.cents != null && sale.regularCents > sale.current.cents;
+    // Mirror the analytics gate: a member-only claim the active policy does not
+    // admit is not a public deal (#178 owns the member path).
+    const memberOnly = claim?.memberOnly === true || claim?.type === 'MEMBER_PRICE';
+    const claimAdmissible = DEAL_SIGNAL_PARAMS.pricePolicy === 'member' || !memberOnly;
+    const hasStatedClaim = claimAdmissible && claim != null && (
+      (claim.savePercent != null && claim.savePercent > 0) ||
+      (claim.saveCents != null && claim.saveCents > 0) ||
+      claim.threshold != null
+    );
+    // Keep a row when the retailer actually reduced the price, or when a typed
+    // promotion states a saving on its own (MULTIBUY "2 for $10"). A promotion
+    // with no reduction and no stated saving ("new price" noise) is not a deal.
+    if (!hasReduction && !hasStatedClaim) continue;
+    // The discount we publish is the retailer's OWN claim, verbatim (#177):
+    // promotion.savePercent where stated; the arithmetic fallback only covers
+    // the residual reduction whose promotion omitted a percent.
+    const dropPercent = claim?.savePercent ?? sale.savePercent ?? 0;
     signals.push({
       ...base,
       product_id: sale.product.id,
       context_id: contextByKey.get(`${sale.product.id}\u0000${sale.store.id}`),
       signal_kind: 'advertised_only',
       reference_cents: sale.regularCents || 0,
+      regular_cents: sale.regularCents ?? null,
+      promotion_data: claim ? JSON.stringify(claim) : null,
       current_cents: sale.current?.cents || 0,
-      drop_percent: savePercent,
+      drop_percent: dropPercent,
       calculated_at: Date.parse(sale.current?.observedAt || at),
     });
   }

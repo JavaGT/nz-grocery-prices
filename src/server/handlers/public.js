@@ -60,6 +60,7 @@ export function defaultQueryDealSignals(db, retailer) {
   return db.prepare(`
     SELECT ds.product_id, ds.signal_kind, ds.reference_cents, ds.current_cents,
            ds.drop_percent, ds.calculated_at, ds.price_policy,
+           ds.regular_cents, ds.promotion_data,
            p.name AS product_name, p.brand AS product_brand,
            p.category AS product_category, p.image_url AS product_image,
            pc.retailer_id, pc.store_id, pc.store_name
@@ -487,6 +488,12 @@ export function createPublicHandlers({ getDb, appDb, auth, clock, startedAt, que
 
     for (const r of rows) {
       const dropPercent = r.drop_percent || 0;
+      const isAdvertised = r.signal_kind === 'advertised_only';
+      // The retailer's own typed promotion, verbatim from the materialised
+      // row. Null when the retailer stated none: then there is no was-price
+      // and no discount — never a fabricated number (#176/#177).
+      const claim = r.promotion_data ? JSON.parse(r.promotion_data) : null;
+      const claimSavePercent = claim && claim.savePercent != null ? claim.savePercent : null;
       const deal = {
         product: {
           id: r.product_id,
@@ -505,15 +512,36 @@ export function createPublicHandlers({ getDb, appDb, auth, clock, startedAt, que
           kind: r.signal_kind,
           policy: r.price_policy || 'public',
           dropPercent,
-          referenceCents: r.reference_cents,
+          // The COMPUTED 90-day baseline (a record verdict, never a
+          // was-price). Advertised-only rows carry no baseline.
+          baselineCents: isAdvertised ? null : (r.reference_cents ?? null),
           currentCents: r.current_cents,
           suspect: isSuspectDeal(dropPercent, r.current_cents),
-          savingsText: dropPercent > 0 ? `${Math.round(dropPercent)}% off` : 'All-time low',
+          savingsText: isAdvertised
+            ? (claimSavePercent != null && claimSavePercent > 0
+                ? `${Math.round(claimSavePercent)}% off`
+                : 'On special')
+            : (dropPercent > 0 ? `${Math.round(dropPercent)}% below baseline` : 'All-time low'),
         },
-        cents: { regular: r.reference_cents, current: r.current_cents },
+        claim: claim ? {
+          type: claim.type ?? null,
+          regularCents: r.regular_cents ?? null,
+          memberOnly: claim.memberOnly ?? null,
+          saveCents: claim.saveCents ?? null,
+          savePercent: claimSavePercent,
+          threshold: claim.threshold ?? null,
+          totalCents: claim.totalCents ?? null,
+          description: claim.description ?? null,
+        } : null,
+        // `cents.regular` is the struck was-price and is populated ONLY from a
+        // typed claim. Without one it stays null and the UI shows an em-dash.
+        cents: {
+          regular: claim ? (r.regular_cents ?? null) : null,
+          current: r.current_cents,
+        },
         calculatedAt: r.calculated_at != null ? new Date(r.calculated_at).toISOString() : null,
       };
-      if (r.signal_kind === 'advertised_only') advertised.push(deal);
+      if (isAdvertised) advertised.push(deal);
       else historyBacked.push(deal);
     }
 

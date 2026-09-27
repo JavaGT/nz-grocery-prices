@@ -12,7 +12,12 @@ function dealToCard(deal) {
     retailer: deal.priceContext.retailerId,
     storeName: deal.priceContext.storeName || deal.priceContext.retailerName,
     currentCents: deal.cents.current,
+    // The struck was-price is the retailer's OWN regular, and `claim` is the
+    // typed promotion that justifies it. Both come straight from the API;
+    // neither is a computed baseline (#176/#177).
     regularCents: deal.cents.regular,
+    claim: deal.claim ?? null,
+    baselineCents: deal.signal.baselineCents ?? null,
     imageUrl: deal.product.imageUrl,
     observedAt: deal.calculatedAt,
     signalLabel: deal.signal.kind === 'advertised_only' ? 'On special'

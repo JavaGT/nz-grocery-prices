@@ -172,6 +172,11 @@ export function calculateSales(observations, query = {}) {
         ...current,
         observedAt: currentEntry[1].observedAt
       },
+      // The retailer's OWN regular price on the current observation, kept
+      // beside the computed baseline so a caller can quote the retailer's
+      // claim without re-deriving it (#176/#177). This is never a baseline:
+      // `baseline.averageCents` is the computed 90-day mean.
+      regularCents: currentEntry[1].price.regularCents,
       baseline: {
         averageCents: Math.round(average),
         sampleCount: baselineCount,
@@ -227,12 +232,26 @@ export function calculateOngoingSales(observations, query = {}) {
     if (
       Date.parse(observation.lastSeenAt ?? observation.observedAt) < freshFloorMs
     ) continue;
+    const claim = observation.promotion;
+    const hasPromoPrice =
+      observation.price.promoCents !== undefined ||
+      (pricePolicy === "member" && observation.price.memberCents !== undefined);
+    // A typed promotion that states a saving (saveCents/savePercent, or a
+    // MULTIBUY threshold) is a real advertised deal even when the UNIT price
+    // is not reduced — e.g. "2 for $10" (#177). Without such a claim it is not.
+    // A member-only price the active policy does not admit is NOT such a claim:
+    // under "public" a non-member pays regular, so it must not surface as a
+    // deal (the member policy path is a separate issue, #178).
+    const memberOnly = claim?.memberOnly === true || claim?.type === "MEMBER_PRICE";
+    const claimAdmissible = pricePolicy === "member" || !memberOnly;
+    const hasStatedClaim = claimAdmissible && claim != null && (
+      claim.saveCents != null || claim.savePercent != null || claim.threshold != null
+    );
     if (
       observation.isOnSpecial === false ||
-      !observation.promotion ||
-      !promotionIsActive(observation.promotion, atMs) ||
-      !(observation.price.promoCents !== undefined ||
-        (pricePolicy === "member" && observation.price.memberCents !== undefined))
+      !claim ||
+      !promotionIsActive(claim, atMs) ||
+      !(hasPromoPrice || hasStatedClaim)
     ) continue;
     // Ongoing sales evaluate promotion activity at query.at, not at the
     // observation time: a promo live "now" is sellable now.

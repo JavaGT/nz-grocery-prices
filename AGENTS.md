@@ -101,6 +101,16 @@ what the archive already states.
 3. **The record verdict** — computed from the observed series, carrying its own
    confidence.
 
+`deal_signals` materialises these as separate fields (calc version `'2'`,
+migration `002_retailer_claim.sql`): `regular_cents` + `promotion_data` are the
+retailer's claim (`promotion_data` is the typed record verbatim — `type`,
+`memberOnly`, `saveCents`, `savePercent`, MULTIBUY `threshold`/`description`);
+`reference_cents` is the computed 90-day baseline and is served as
+`signal.baselineCents`, **never** as a was-price. `/api/deals` sets
+`cents.regular` only from the claim, so a signal with no typed promotion
+renders an em-dash and no discount. For `advertised_only`, the shown drop is
+the retailer's `savePercent`, not an arithmetic re-derivation (#176/#177).
+
 **Never label `regularCents` "Shelf".** It moves within the window for 27.6%
 of grocery products, so it is not a stable reference price.
 

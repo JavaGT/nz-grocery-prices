@@ -41,7 +41,7 @@ describe('hot-path SELECT column audit', () => {
     const sql = db.sqls[0];
     assert.ok(sql.includes('FROM deal_signals'), 'queries the materialized signals');
     assert.ok(sql.includes('WHERE pc.retailer_id = ?'), 'retailer filter is pushed into SQL');
-    for (const needed of ['signal_kind', 'reference_cents', 'current_cents', 'drop_percent', 'calculated_at', 'price_policy']) {
+    for (const needed of ['signal_kind', 'reference_cents', 'current_cents', 'drop_percent', 'calculated_at', 'price_policy', 'regular_cents', 'promotion_data']) {
       assert.ok(sql.includes(needed), `signal SELECT keeps ${needed}: ${sql}`);
     }
     const dbNoFilter = recordingDb({ rows: [] });

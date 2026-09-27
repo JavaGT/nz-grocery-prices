@@ -352,8 +352,8 @@ export class ProjectionRepository {
       const insertSignal = tmpDb.prepare(`
         INSERT INTO deal_signals(product_id, context_id, signal_kind, calc_version,
           baseline_window_days, min_samples, price_policy, reference_cents,
-          current_cents, drop_percent, calculated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          regular_cents, promotion_data, current_cents, drop_percent, calculated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `);
       tmpDb.exec('BEGIN IMMEDIATE');
       try {
@@ -361,7 +361,8 @@ export class ProjectionRepository {
           insertSignal.run(
             s.product_id, s.context_id, s.signal_kind, s.calc_version,
             s.baseline_window_days, s.min_samples, s.price_policy,
-            s.reference_cents, s.current_cents, s.drop_percent, s.calculated_at
+            s.reference_cents, s.regular_cents, s.promotion_data,
+            s.current_cents, s.drop_percent, s.calculated_at
           );
         }
         tmpDb.exec('COMMIT');

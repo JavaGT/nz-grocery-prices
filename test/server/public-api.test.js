@@ -772,14 +772,56 @@ describe('public API server', () => {
         assert.equal(status, 200);
         const deal = body.historyBacked.find(d => d.product.id === 'paknsave:golden');
         assert.ok(deal, 'stale-promo product must surface as a history-backed deal');
-        assert.equal(deal.signal.referenceCents, 1000, 'baseline at REGULAR cents, NOT the dead 400c promo');
+        assert.equal(deal.signal.baselineCents, 1000, 'baseline at REGULAR cents, NOT the dead 400c promo');
         assert.equal(deal.signal.currentCents, 900);
         assert.equal(deal.signal.dropPercent, 10);
-        assert.equal(deal.cents.regular, 1000);
+        // The current observation carries no typed promotion, so there is no
+        // was-price (cents.regular null) and no discount — only the labelled
+        // computed baseline above (#176/#177).
+        assert.equal(deal.cents.regular, null);
+        assert.equal(deal.claim, null);
         // 900c really is the lowest effective price on record (baselines are
         // 1000c regular once dead promos are ignored), so all_time_low —
         // NOT history_drop — is the correct classification here.
         assert.equal(deal.signal.kind, 'all_time_low');
+      } finally {
+        await srv.close();
+      }
+    });
+
+    it("quotes the retailer's own claim verbatim and never invents a was-price [#176/#177]", async () => {
+      const records = [
+        productRec('woolworths:lie', { data: { name: 'Claimed 0%' } }),
+        productRec('woolworths:plain', { data: { name: 'Full Price' } }),
+        storeRec('woolworths:online'),
+        // Retailer says 0% while the arithmetic says ~19.97%: the API must
+        // quote the retailer's figure, NOT substitute the re-derived one.
+        offerRec('woolworths:lie', 'woolworths:online',
+          { regularCents: 2999, promoCents: 2400 },
+          {
+            observedAt: daysAgo(1),
+            promotion: { type: 'SPECIAL', memberOnly: false, saveCents: 599, savePercent: 0 },
+          }),
+        // Full-price product with no typed promotion: not a deal at all.
+        offerRec('woolworths:plain', 'woolworths:online', { regularCents: 500 },
+          { observedAt: daysAgo(1) }),
+      ];
+      const srv = await createTestServer({ records });
+      try {
+        const { status, body } = await fetchJson(`${srv.baseUrl}/api/deals`);
+        assert.equal(status, 200);
+        const lie = body.advertised.find(d => d.product.id === 'woolworths:lie');
+        assert.ok(lie, 'reduced offer is an advertised deal');
+        assert.equal(lie.cents.regular, 2999, "the was-price is the retailer's own regular");
+        assert.equal(lie.cents.current, 2400);
+        assert.equal(lie.claim.savePercent, 0, "the retailer's 0% claim is quoted verbatim");
+        assert.equal(lie.claim.saveCents, 599);
+        assert.equal(lie.signal.dropPercent, 0, 'shown drop is the claim, not the 19.97% arithmetic');
+        assert.equal(lie.signal.baselineCents, null, 'advertised rows have no computed baseline');
+
+        const plain = [...body.advertised, ...body.historyBacked]
+          .find(d => d.product.id === 'woolworths:plain');
+        assert.equal(plain, undefined, 'a full-price product with no promotion is not a deal');
       } finally {
         await srv.close();
       }

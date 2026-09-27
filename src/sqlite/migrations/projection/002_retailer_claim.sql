@@ -11,8 +11,10 @@
 -- deal_signals also had nowhere to carry data.promotion, which the projection
 -- keeps verbatim in offer_revisions.promotion_data but the materialiser
 -- reduced to scalars — losing type, memberOnly and MULTIBUY threshold /
--- description, and re-deriving savePercent by subtraction (4,563 of 5,661
--- advertised rows disagreed with the retailer's own figure).
+-- description, and re-deriving savePercent by subtraction (3,849 of 5,661
+-- advertised rows disagreed with the retailer's own figure, measured against
+-- the latest offer per product+context — an earlier 4,563 figure from the
+-- audit lane was inflated by join fan-out and is not used).
 --
 -- After this migration:
 --   reference_cents  the COMPUTED 90-day baseline (record verdict, never a

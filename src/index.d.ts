@@ -55,7 +55,14 @@ export interface HistorySaleOptions extends SaleTuning {
   minSamples?: number;
   /** Smallest drop from baseline to report, in percent (default 0). */
   minDropPercent?: number;
-  /** Report strict new all-time lows regardless of drop size (default true). */
+  /**
+   * Report strict new record lows regardless of drop size (default true).
+   *
+   * LEGACY NAME, kept so the published type surface does not break: the
+   * verdict is record-scoped, not all-time. The archive only ever sees a
+   * rolling 90-day window, so an all-time claim is unearnable — the emitted
+   * kind is `observed_record_low` and carries its own observed bounds.
+   */
   includeAllTimeLows?: boolean;
 }
 

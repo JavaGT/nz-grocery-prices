@@ -1,6 +1,6 @@
 # pilot-10 P1 — price-history rendering (#151) and deals paging (#162)
 
-**Status:** complete. Commit `<pending>`.
+**Status:** complete. Commit `0e9ad2a`.
 **Author:** pilot-10 lane (sole implementer).
 **Scope:** `src/analytics.js`, `src/server/handlers/public.js`,
 `public/components/detail-dialog.js`, plus focused tests. No dependency or

@@ -1,7 +1,7 @@
 # pilot-10 P3 — paced HTTP seam (#158) and the `getStore()` authority (#159)
 
 **Status:** complete for all clean paths; 3 foreign-WIP files remain blocked
-(see *Owed to the blocked lane*).
+(see *Owed to the blocked lane*). Code commit `1034382`.
 **Cites:** #158, #159, #144 (commented, not re-filed).
 **Owned paths:** `retailers/_lib/{http,algolia,constructor-io,html-grid,next-data,sfcc-updategrid,shopify,woocommerce}.js`,
 `retailers/{ikea,mitre-10,unity-books}/index.js`, `test/retailers/{retailer-registry,mitre-10,runner,ikea,unity-books}`, `docs/apis/shared-transport.md`.

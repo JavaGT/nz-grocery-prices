@@ -115,6 +115,9 @@ function shapeSignal(row) {
     kind: row.signal_kind,
     baselineCents: row.signal_kind === 'advertised_only' ? null : (row.reference_cents ?? null),
     dropPercent: row.drop_percent ?? 0,
+    // Same predicate the deals grid applies (#179): the flag travels with the
+    // verdict it judges, not only on the surface that happened to compute it.
+    suspect: isSuspectDeal(row.drop_percent || 0, row.current_cents),
     observed: observedFromSignal(row),
   };
 }
@@ -338,6 +341,10 @@ export function createPublicHandlers({ getDb, appDb, auth, clock, startedAt, que
       p.claim = signal ? claimFromSignal(signal) : null;
       p.signal = signal ? shapeSignal(signal) : null;
       p.isOnSpecial = signal != null;
+      // The implausible-discount flag, from the SAME predicate and inputs the
+      // deals grid uses (#179): an offer flagged on /api/deals must not render
+      // plain on browse. No signal => nothing claimed => nothing to suspect.
+      p.suspect = signal ? isSuspectDeal(signal.drop_percent || 0, signal.current_cents) : false;
       // The verdict. A materialised signal is a record verdict; otherwise the
       // honest answer is "insufficient data" below two observations (one point
       // cannot tell a sale from a price) or "no discount" when the record is

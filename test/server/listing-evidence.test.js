@@ -56,6 +56,7 @@ describe('GET /api/products listing evidence (#160)', () => {
       assert.equal(row.signal.observed, null);
       assert.equal(row.verdict, 'advertised_only');
       assert.equal(row.isOnSpecial, true);
+      assert.equal(row.suspect, false, 'a plausible claim is not flagged');
       assert.equal(row.observations.count, 1);
     } finally {
       await srv.close();
@@ -110,6 +111,30 @@ describe('GET /api/products listing evidence (#160)', () => {
       assert.equal(row.observations.count, 4);
       assert.ok(row.observations.from < row.observations.to);
       assert.equal(row.verdict, 'observed_record_low');
+    } finally {
+      await srv.close();
+    }
+  });
+
+  it('an implausible discount carries the audit flag the deals grid uses (#179)', async () => {
+    const srv = await createTestServer({
+      records: [
+        productRec('woolworths:wild', { data: { name: 'Wild Discount' } }),
+        storeRec('woolworths:mt-albert'),
+        offerRec('woolworths:wild', 'woolworths:mt-albert',
+          { regularCents: 1000, promoCents: 5 },
+          {
+            observedAt: daysAgo(1),
+            promotion: { type: 'SPECIAL', memberOnly: false, saveCents: 995, savePercent: 99.5 },
+          }),
+      ],
+    });
+    try {
+      const row = await listingRow(srv, 'Wild Discount', 'woolworths:wild');
+      // The deals grid flags this drop (>= 90%); browse must not render the
+      // same offer plain — flagged is labelled and kept, on every surface.
+      assert.equal(row.suspect, true);
+      assert.equal(row.signal.suspect, true);
     } finally {
       await srv.close();
     }

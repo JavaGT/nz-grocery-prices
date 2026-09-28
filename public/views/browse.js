@@ -8,7 +8,9 @@ import { openDetailDialog } from '../components/detail-dialog.js';
 // Card props read the same flat shape the deals grid uses. `claim` is always
 // present (null when the retailer stated no promotion) so the card's
 // claim-aware branch renders an em-dash instead of inventing a was-price.
-function productToCard(product) {
+// `suspect` is the server's implausible-discount flag (#179): the same offer
+// must carry the audit badge here that it carries on the deals grid.
+export function productToCard(product) {
   return {
     productId: product.id,
     productName: product.name,
@@ -22,6 +24,7 @@ function productToCard(product) {
     observedAt: product.observedAt || product.updatedAt,
     priceKind: product.priceKind,
     signalLabel: signalLabel(product.signal),
+    suspect: product.suspect ?? false,
     sourceLabel: 'Live collection',
   };
 }

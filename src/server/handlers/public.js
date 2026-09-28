@@ -50,14 +50,27 @@ function isSuspectDeal(dropPercent, currentCents) {
   );
 }
 
+// Projection JSON columns (`comparative`, `promotion_data`) arrive as text
+// written by collectors and older builds we do not control; one malformed
+// value must cost its field, never the whole request (#180). Non-string
+// input passes through unchanged (callers and tests hand in shaped objects).
+function parseJsonOrNull(value) {
+  if (!value) return null;
+  if (typeof value !== 'string') return value;
+  try {
+    return JSON.parse(value);
+  } catch {
+    return null;
+  }
+}
+
 // Unit price is Woolworths-only, and ~6,160 projected `comparative.display`
 // values are garbage ("$0.00 / null") from the scrape. A comparative is only
 // usable when it names a measure AND its display is not garbage; anything else
 // is absent (null) rather than a fake zero a client could sort to the top of
 // the unit-price column (AGENTS.md known data traps).
 function sanitizeComparative(raw) {
-  if (!raw) return null;
-  const comparative = typeof raw === 'string' ? JSON.parse(raw) : raw;
+  const comparative = parseJsonOrNull(raw);
   const display = comparative?.display;
   if (comparative?.measure == null || !display || String(display).includes('null')) return null;
   return comparative;
@@ -68,7 +81,7 @@ function sanitizeComparative(raw) {
 // the retailer's own regular price, never a computed baseline. Returns null
 // when the retailer stated no promotion — then there is no was-price at all.
 function claimFromSignal(row) {
-  const claim = row.promotion_data ? JSON.parse(row.promotion_data) : null;
+  const claim = parseJsonOrNull(row.promotion_data);
   if (!claim) return null;
   return {
     type: claim.type ?? null,
@@ -282,7 +295,7 @@ export function createPublicHandlers({ getDb, appDb, auth, clock, startedAt, que
 
       if (revs.length > 0) {
         const latest = revs[0];
-        const promotion = latest.promotion_data ? JSON.parse(latest.promotion_data) : null;
+        const promotion = parseJsonOrNull(latest.promotion_data);
         // The pay price is the SAME selectEffectivePrice the history view and
         // the deal materialiser use (#151): one price rule, three surfaces.
         const effective = selectEffectivePrice({
@@ -488,7 +501,7 @@ export function createPublicHandlers({ getDb, appDb, auth, clock, startedAt, que
           promo: o.price_promo_cents,
           member: o.price_member_cents,
         },
-        comparative: o.comparative ? JSON.parse(o.comparative) : null,
+        comparative: parseJsonOrNull(o.comparative),
         isOnSpecial: specialContexts.has(o.context_id),
         lastSeenAt: new Date(o.observed_at).toISOString(),
         // Plain per-product history link (#55): the handler serves the
@@ -542,8 +555,8 @@ export function createPublicHandlers({ getDb, appDb, auth, clock, startedAt, que
     const seriesByContext = new Map();
 
     for (const r of rows) {
-      const promotion = r.promotion_data ? JSON.parse(r.promotion_data) : null;
-      const comparative = r.comparative ? JSON.parse(r.comparative) : null;
+      const promotion = parseJsonOrNull(r.promotion_data);
+      const comparative = parseJsonOrNull(r.comparative);
       const observedAt = new Date(r.observed_at).toISOString();
 
       history.push({

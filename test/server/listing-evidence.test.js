@@ -115,6 +115,46 @@ describe('GET /api/products listing evidence (#160)', () => {
     }
   });
 
+  it('a malformed projection column costs its field, never the page (#180)', async () => {
+    const srv = await createTestServer({
+      records: [
+        productRec('freshchoice:bad', { data: { name: 'Poisoned Row' } }),
+        storeRec('freshchoice:avondale'),
+        offerRec('freshchoice:bad', 'freshchoice:avondale',
+          { regularCents: 280, promoCents: 100 },
+          {
+            observedAt: daysAgo(1),
+            promotion: { type: 'SPECIAL', memberOnly: false, saveCents: 180, savePercent: 64.29 },
+          }),
+      ],
+      // Poison all three parse surfaces the request path reads: the
+      // revision's unit price, the revision's typed promotion, and the
+      // materialised signal's claim. Pre-#180 any one of these 500'd the
+      // whole /api/products request.
+      sql: [
+        "UPDATE offer_revisions SET comparative = '{\"measure\":' WHERE product_id = 'freshchoice:bad'",
+        "UPDATE offer_revisions SET promotion_data = 'not-json' WHERE product_id = 'freshchoice:bad'",
+        "UPDATE deal_signals SET promotion_data = '{-bad' WHERE product_id = 'freshchoice:bad'",
+      ],
+    });
+    try {
+      const row = await listingRow(srv, 'Poisoned', 'freshchoice:bad');
+      // The pay price is the observation's own stated promo; an unreadable
+      // claim cannot invent a was-price, so the card's regular falls away.
+      assert.equal(row.cents.current, 100);
+      assert.equal(row.cents.regular, 280);
+      assert.equal(row.priceKind, 'promo');
+      assert.equal(row.claim, null, 'malformed promotion_data is absent, never a fabricated claim');
+      assert.equal(row.comparative, null, 'malformed comparative is absent');
+      // The materialised verdict survives; only the unreadable claim is lost.
+      assert.equal(row.signal.kind, 'advertised_only');
+      assert.equal(row.verdict, 'advertised_only');
+      assert.equal(row.observations.count, 1);
+    } finally {
+      await srv.close();
+    }
+  });
+
   it('surfaces the unit price only when comparative.measure is present', async () => {
     const srv = await createTestServer({
       records: [

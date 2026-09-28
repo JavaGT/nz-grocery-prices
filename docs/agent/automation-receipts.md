@@ -103,6 +103,13 @@ prefer the injected values and note that in the receipt.
   and `next_action` lines on it until the owner re-enables or routes around
   it (found 2026-09-23: deepseek-direct dead six consecutive waves,
   09-16→09-23; the owner routed the hostile seat to openrouter the same
-  day, which is the model — routing decisions are owner-side).
+  day, which is the model — routing decisions are owner-side). Owner
+  decision 2026-09-29: DeepSeek review/consultant routes move OFF OpenRouter
+  to the OpenCode Go profile as primary; the card
+  `~/.config/opencode/model-routing/deepseek-v4.1-flash.md` owns the exact
+  `--agent`/`--model` pair and the `opencode run --auto` dispatch shape
+  (`opencode`, not legacy `opencode2`). OpenRouter seats remain
+  credit-probationed; first OpenCode Go dispatches were the three hostile
+  rounds of 2026-09-29.
 - Friction encountered during the run goes in
   `~/.config/opencode/pain-journals/nz-grocery-prices.md` (one dated line).

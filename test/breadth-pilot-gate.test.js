@@ -112,6 +112,64 @@ describe("nightHealth + streakFromNights", () => {
   });
 });
 
+// ---- anchored walk (#149: absent night must break the streak) --------------
+
+describe("streakFromNights with a currentDay anchor", () => {
+  it("counts a contiguous run of healthy nights ending today", () => {
+    const lines = [
+      ...run("2026-08-28T15:30:04Z", true), // night 2026-08-29 NZ
+      ...run("2026-08-29T15:30:04Z", true), // night 2026-08-30 NZ
+      ...run("2026-08-30T15:30:04Z", true), // night 2026-08-31 NZ
+    ];
+    const nights = nightHealth(groupRuns(lines));
+    const result = streakFromNights(nights, "2026-08-31");
+    assert.equal(result.streak, 3);
+    assert.equal(result.missingSince, null);
+  });
+
+  it("an absent middle night breaks the walk at the hole", () => {
+    const lines = [
+      ...run("2026-08-27T15:30:04Z", true), // night 2026-08-28 NZ
+      // night 2026-08-29 NZ never wrote a line: its runner died pre-log
+      ...run("2026-08-29T15:30:04Z", true), // night 2026-08-30 NZ
+      ...run("2026-08-30T15:30:04Z", true), // night 2026-08-31 NZ
+    ];
+    const nights = nightHealth(groupRuns(lines));
+    const result = streakFromNights(nights, "2026-08-31");
+    assert.equal(result.streak, 2);
+    assert.equal(result.missingSince, "2026-08-29");
+  });
+
+  it("an absent tail (stale log, dead pipeline) breaks with the day after the newest entry", () => {
+    const lines = [
+      ...run("2026-08-28T15:30:04Z", true), // night 2026-08-29 NZ
+      ...run("2026-08-29T15:30:04Z", true), // night 2026-08-30 NZ
+    ];
+    const nights = nightHealth(groupRuns(lines));
+    const result = streakFromNights(nights, "2026-08-31"); // gate runs one night late
+    assert.equal(result.streak, 0);
+    assert.deepEqual(result.healthyDates, []);
+    assert.equal(result.missingSince, "2026-08-31"); // today: the first night with no run
+    assert.equal(result.lastDate, "2026-08-30");
+  });
+
+  it("a newest night of yesterday (today's run has not happened) is already broken", () => {
+    const lines = [...run("2026-08-30T15:30:04Z", true)]; // night 2026-08-31 NZ
+    const nights = nightHealth(groupRuns(lines));
+    const result = streakFromNights(nights, "2026-09-01");
+    assert.equal(result.streak, 0);
+    assert.equal(result.missingSince, "2026-09-01");
+  });
+
+  it("an unhealthy tonight keeps the existing missingSince contract (null)", () => {
+    const lines = [...run("2026-08-30T15:30:04Z", false)]; // night 2026-08-31 NZ
+    const nights = nightHealth(groupRuns(lines));
+    const result = streakFromNights(nights, "2026-08-31");
+    assert.equal(result.streak, 0);
+    assert.equal(result.missingSince, null);
+  });
+});
+
 // ---- stamp validation (11088ca review pin) ---------------------------------
 
 describe("nzDate", () => {

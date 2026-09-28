@@ -129,19 +129,61 @@ export function nightHealth(
   return nights;
 }
 
+/** The NZ date one day after `day` (both YYYY-MM-DD UTC-pinned). */
+function dayAfter(day) {
+  return new Date(Date.parse(`${day}T00:00:00Z`) + 86400000).toISOString().slice(0, 10);
+}
+
+function nightsBetween(fromDay, toDay) {
+  return Math.round(
+    (Date.parse(`${fromDay}T00:00:00Z`) - Date.parse(`${toDay}T00:00:00Z`)) / 86400000,
+  );
+}
+
 /**
  * Consecutive healthy nights counting back from the most recent night that
  * has a run. Returns { streak, healthyDates, lastDate, missingSince }.
  * missingSince: the first (oldest) date in the streak run; null if the most
  * recent night itself was unhealthy.
+ *
+ * With `currentDay` (the gate invocation's NZ date) the walk is
+ * date-contiguous (#149): the newest night must be exactly currentDay, and
+ * each older step must be exactly one night back. A night whose runner died
+ * before writing any line leaves no entry in `nights`, so without the anchor
+ * the walk would bridge the hole and a dead pipeline would stay green — the
+ * #137/#138 hole the rotation streak already fixed. An absent tail sets
+ * missingSince to the day after the newest entry (the first missing night);
+ * an absent middle sets it to the first missing night of the hole. A
+ * future-dated newest entry (clock skew) breaks the walk without naming a
+ * missing night. Without currentDay the legacy chain-walk is kept for
+ * callers that only have history.
  */
-export function streakFromNights(nights) {
+export function streakFromNights(nights, currentDay = null) {
   const dates = [...nights.keys()].sort().reverse();
   if (dates.length === 0) return { streak: 0, healthyDates: [], lastDate: null, missingSince: null };
   const streak = [];
   let streakBroken = false;
+  let missingNight = null;
+  if (currentDay !== null) {
+    const tailDelta = nightsBetween(currentDay, dates[0]);
+    if (tailDelta !== 0) {
+      streakBroken = true;
+      if (tailDelta > 0) missingNight = dayAfter(dates[0]);
+    }
+  }
   for (const date of dates) {
     if (streakBroken) break;
+    if (currentDay !== null && streak.length > 0) {
+      const delta = nightsBetween(streak[streak.length - 1], date);
+      if (delta !== 1) {
+        streakBroken = true;
+        // The hole's first missing night is the day after the older present
+        // night (the tail case above is the same rule with no older night,
+        // pinned by #149 to the day after the newest entry).
+        if (delta > 1) missingNight = dayAfter(date);
+        break;
+      }
+    }
     const night = nights.get(date);
     if (night.healthy) streak.push(date);
     else streakBroken = true;
@@ -150,7 +192,9 @@ export function streakFromNights(nights) {
     streak: streak.length,
     healthyDates: streak,
     lastDate: dates[0],
-    missingSince: streakBroken && streak.length > 0 ? dates[streak.length] : null,
+    missingSince: streakBroken
+      ? (missingNight ?? (streak.length > 0 ? dates[streak.length] : null))
+      : null,
   };
 }
 
@@ -159,7 +203,8 @@ export function main() {
   const text = existsSync(log) ? readFileSync(log, "utf8") : "";
   const runs = groupRuns(text.split("\n"));
   const nights = nightHealth(runs);
-  const { streak, healthyDates, lastDate, missingSince } = streakFromNights(nights);
+  const currentDay = nzDate(new Date().toISOString());
+  const { streak, healthyDates, lastDate, missingSince } = streakFromNights(nights, currentDay);
 
   console.log(`streak=${streak}/${target} lastNight=${lastDate ?? "none"}`);
   if (healthyDates.length > 0) {

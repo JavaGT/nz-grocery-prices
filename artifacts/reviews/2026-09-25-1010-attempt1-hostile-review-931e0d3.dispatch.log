@@ -1,6 +1,0 @@
-[10:34:32.654] ERROR (#1): Error: Timed out waiting for the background service to start
-    at <anonymous> (/$bunfs/root/chunk-9yz2cav1.js:3:5676)
-    at service.ensure (/$bunfs/root/chunk-gn2em5jr.js:3:704)
-    at service.ensure (definition) (/$bunfs/root/chunk-9yz2cav1.js:3:3933)
-    at cli.server-connection.resolve (/$bunfs/root/chunk-ac6zv7g8.js:2:898)
-    at cli.server-connection.resolve (definition) (/$bunfs/root/chunk-gn2em5jr.js:2:399)

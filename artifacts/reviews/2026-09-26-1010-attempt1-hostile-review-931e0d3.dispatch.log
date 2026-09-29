@@ -1,3 +1,0 @@
-[0m
-> openrouter-deepseek-v4.1-flash · deepseek/deepseek-v4.1-flash
-[91m[1mError: [0mThis request requires more credits, or fewer max_tokens. You requested up to 131072 tokens, but can only afford 15712. To increase, visit https://openrouter.ai/settings/credits and add more credits

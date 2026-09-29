@@ -97,6 +97,17 @@ prefer the injected values and note that in the receipt.
   #129 was filed 2026-09-19T23:15Z by an ad-hoc run that left no receipt;
   the #98 claim-or-defer loop could not see it, and it surfaced only three
   days later).
+- **End-of-wave worktree hygiene:** a wave commits its owned-path work
+  before finishing; if it must stop early, its receipt (or a recovery
+  receipt) names every path left dirty, with checkpoint and exact next
+  action. An unreceipted dirty worktree is a wave defect: the next wave
+  must route around foreign WIP it is forbidden to touch, and the WIP's
+  status becomes recoverable only by accident (found 2026-09-30: the
+  2026-09-29 quickscan-fixes session left `retailers/_lib/{estar-category,
+  jsonld-pdp,magento-graphql}.js` plus three test files modified — with a
+  failing `npm test` at `test/retailers/jsonld-superliquor.test.js:98`,
+  caught only because a review dispatch log happened to run the suite —
+  and wrote no receipt).
 - **Review-seat dispatch health:** at most one probe dispatch per
   provider-dead seat per wave — never a retry loop. After two consecutive
   provider-failure waves a seat is on probation: stop spending dispatches

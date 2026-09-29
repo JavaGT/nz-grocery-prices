@@ -20,3 +20,5 @@ data/logs/
 # retailers-nightly rotation cursor + per-slug snapshots (machine-local)
 data/state/
 data/non-grocery/
+# raw reviewer/child output logs (machine-local; final .md reports stay tracked)
+artifacts/reviews/*.dispatch.log

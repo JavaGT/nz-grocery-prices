@@ -26,6 +26,7 @@ import { ProjectionRepository } from '../../src/sqlite/projection-repository.js'
 import { productRec, storeRec, offerRec, writeFixture } from '../server/server-helpers.js';
 import {
   queryDealObservations,
+  materializeDealSignals,
   deriveDealSignalsCalcVersion,
   buildDealSignalsVersionManifest,
   DEAL_SIGNAL_PARAMS,
@@ -317,6 +318,46 @@ test('rebuild of an archive with no in-window offers stores zero signals', () =>
   const db = new DatabaseSync(dbPath, { readOnly: true });
   try {
     assert.equal(db.prepare('SELECT COUNT(*) c FROM deal_signals').get().c, 0);
+  } finally {
+    db.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('one malformed JSON field costs its field, never the whole materialization (#187)', () => {
+  const { dir, dbPath } = buildFixtureDb(fixtureRecords());
+  // Corrupt the bundlefree row after the build: its MULTIBUY claim is the only
+  // reason it materializes (no price reduction), so the corruption must cost
+  // exactly that one signal — not abort the run, not lose the other four.
+  const db = new DatabaseSync(dbPath);
+  try {
+    const upd = db.prepare(`
+      UPDATE offer_revisions SET promotion_data = '{broken', comparative = 'not-json'
+      WHERE product_id = ? AND promotion_data IS NOT NULL
+    `);
+    assert.equal(upd.run('ww:bundlefree').changes, 1, 'corrupted exactly the bundlefree row');
+
+    const now = Date.now();
+    const { observations, malformedJson } = queryDealObservations(
+      db, now - DEAL_SIGNAL_PARAMS.windowDays * DAY, now);
+    assert.equal(malformedJson.length, 2, 'promotion_data + comparative both reported');
+    assert.ok(malformedJson.every(m => m.includes('product_id=ww:bundlefree')));
+    const bundlefree = observations.find(o => o.product.id === 'ww:bundlefree');
+    assert.equal(bundlefree.promotion, undefined, 'unparsable claim is absent, not a crash');
+    assert.equal(bundlefree.isOnSpecial, false, 'no reduction either, so no special');
+
+    const warnings = [];
+    const signals = materializeDealSignals(db, {
+      now, calcVersion: 'test', onWarning: (w) => warnings.push(w),
+    });
+    assert.equal(warnings.length, 1, 'one warning for the whole run');
+    assert.match(warnings[0], /2 malformed JSON field/);
+    assert.match(warnings[0], /promotion_data product_id=ww:bundlefree/);
+    const ids = new Set(signals.map(s => s.product_id));
+    assert.ok(ids.has('ww:bread'), 'healthy advertised row survives');
+    assert.ok(ids.has('paknsave:milk'), 'healthy history row survives');
+    assert.ok(!ids.has('ww:bundlefree'), 'claim-less row drops out of advertised_only');
+    assert.equal(signals.length, 4, 'exactly the one claim-only signal was lost');
   } finally {
     db.close();
     rmSync(dir, { recursive: true, force: true });

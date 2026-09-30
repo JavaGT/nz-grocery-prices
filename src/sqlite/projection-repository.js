@@ -352,7 +352,14 @@ export class ProjectionRepository {
       // includeAllTimeLows + semantics revision + both source files' bytes +
       // the ordered applied migrations). Derived, never hand-bumped (#178).
       const calcVersion = deriveDealSignalsCalcVersion(tmpDb);
-      const signals = materializeDealSignals(tmpDb, { now: Date.now(), calcVersion });
+      // A malformed JSON field in the projection must be counted, not silent
+      // (#187): the materializer costs the field its value and warns; the
+      // warning joins the build's error summary so "0 errors" stays honest.
+      const signals = materializeDealSignals(tmpDb, {
+        now: Date.now(),
+        calcVersion,
+        onWarning: (message) => { errors += 1; errorDetails.push(message); },
+      });
       const insertSignal = tmpDb.prepare(`
         INSERT INTO deal_signals(product_id, context_id, signal_kind, calc_version,
           baseline_window_days, min_samples, price_policy, reference_cents,

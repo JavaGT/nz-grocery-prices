@@ -94,7 +94,13 @@ export function deriveDealSignalsCalcVersion(db, inputs) {
 // Observation-shaped feed over the projection's 90-day deal window — the
 // single source both the runtime analytics pass and the rebuild-time
 // materialization consume. Returns the mapped observations plus a
-// (productId, storeId) -> price_contexts.id map for signal rows.
+// (productId, storeId) -> price_contexts.id map for signal rows, and the
+// list of malformed JSON fields it met (`comparative`/`promotion_data` are
+// collector-written text we do not control; one malformed value must cost
+// its field, never the whole rebuild — #187, mirroring parseJsonOrNull on
+// the read path in src/server/handlers/public.js). An unparsable promotion
+// is no claim at all: the observation falls back to absent and isOnSpecial
+// falls back to the price reduction.
 export function queryDealObservations(db, fromMs, toMs) {
   const rows = db.prepare(`
     SELECT or2.product_id, or2.price_regular_cents, or2.price_promo_cents,
@@ -110,6 +116,16 @@ export function queryDealObservations(db, fromMs, toMs) {
   `).all(fromMs, toMs);
 
   const contextByKey = new Map();
+  const malformedJson = [];
+  const parseJsonOrUndefined = (value, field, r) => {
+    if (value == null) return undefined;
+    try {
+      return JSON.parse(value);
+    } catch {
+      malformedJson.push(`${field} product_id=${r.product_id} observed_at=${r.observed_at}`);
+      return undefined;
+    }
+  };
   const observations = rows.map(r => {
     contextByKey.set(`${r.product_id}\u0000${r.store_id}`, r.context_id);
     const isAdvertisedDeal = r.price_promo_cents != null && r.price_promo_cents < r.price_regular_cents;
@@ -119,7 +135,8 @@ export function queryDealObservations(db, fromMs, toMs) {
     // per-unit reduction (e.g. MULTIBUY "2 for $10"), so it is attached
     // whenever present — the old `hasReduction &&` gate silently discarded
     // 4,679 reduction-free claims (#177) and the whole record is lost.
-    const hasPromotion = r.promotion_data != null;
+    const promotion = parseJsonOrUndefined(r.promotion_data, 'promotion_data', r);
+    const hasPromotion = promotion != null;
     const observedAtIso = new Date(r.observed_at).toISOString();
     const observation = {
       product: {
@@ -138,22 +155,27 @@ export function queryDealObservations(db, fromMs, toMs) {
         regularCents: r.price_regular_cents,
         promoCents: r.price_promo_cents ?? undefined,
         memberCents: r.price_member_cents ?? undefined,
-        comparative: r.comparative ? JSON.parse(r.comparative) : undefined,
+        comparative: parseJsonOrUndefined(r.comparative, 'comparative', r),
       },
       observedAt: observedAtIso,
       lastSeenAt: observedAtIso,
       isOnSpecial: hasReduction || hasPromotion,
     };
-    if (hasPromotion) observation.promotion = JSON.parse(r.promotion_data);
+    if (hasPromotion) observation.promotion = promotion;
     return observation;
   });
 
-  return { observations, contextByKey };
+  return { observations, contextByKey, malformedJson };
 }
 
-export function materializeDealSignals(db, { now, calcVersion = deriveDealSignalsCalcVersion(db) }) {
+export function materializeDealSignals(db, { now, calcVersion = deriveDealSignalsCalcVersion(db), onWarning } = {}) {
   const fromMs = now - DEAL_SIGNAL_PARAMS.windowDays * DAY_MS;
-  const { observations, contextByKey } = queryDealObservations(db, fromMs, now);
+  const { observations, contextByKey, malformedJson } = queryDealObservations(db, fromMs, now);
+  // Data loss must be visible, never silent: the caller decides where the
+  // warning lands (the rebuild folds it into its error summary).
+  if (malformedJson.length > 0) {
+    onWarning?.(`deal-materialization: ${malformedJson.length} malformed JSON field(s) cost their field, first: ${malformedJson[0]}`);
+  }
 
   const at = new Date(now).toISOString();
   const base = {

@@ -122,5 +122,12 @@ prefer the injected values and note that in the receipt.
   (`opencode`, not legacy `opencode2`). OpenRouter seats remain
   credit-probationed; first OpenCode Go dispatches were the three hostile
   rounds of 2026-09-29.
+- **A review dispatch without an explicit VERDICT line is incomplete:**
+  every review prompt must demand one final
+  `VERDICT: BLOCK|FIX-FIRST|MINOR|APPROVED` line; a review that ran checks
+  but emitted no verdict is re-dispatched verdict-only, never treated as
+  done (found 2026-09-30: the b79633d round ran full verification, emitted
+  no verdict, and cost a second dispatch round on 2026-10-01 before #149
+  could close).
 - Friction encountered during the run goes in
   `~/.config/opencode/pain-journals/nz-grocery-prices.md` (one dated line).

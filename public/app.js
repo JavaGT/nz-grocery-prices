@@ -85,9 +85,11 @@ function route(main) {
     case 'deals':
       renderDeals(main, api);
       break;
-    case 'browse':
-      renderBrowse(main, api, params);
+    case 'browse': {
+      const view = renderBrowse(main, api, params);
+      currentCleanup = typeof view?.cleanup === 'function' ? view.cleanup : null;
       break;
+    }
     case 'watchlist':
       renderWatchlist(main, api);
       break;

@@ -104,3 +104,68 @@ describe('browse view (#200: search wired)', () => {
     assert.equal(calls.at(-1).query, 'bread');
   });
 });
+
+describe('browse view (review fixes: timer lifecycle)', () => {
+  beforeEach(resetFakeDom);
+
+  it('cleanup() cancels a pending debounce — no load after navigating away', async () => {
+    const calls = [];
+    const c = document.createElement('div');
+    const view = renderBrowse(c, {
+      products: (params) => {
+        calls.push(params);
+        return Promise.resolve(listingPage(0));
+      },
+    }, {});
+    await flush();
+    const input = findTag(c, 'INPUT');
+    input.value = 'milk';
+    input.dispatch('input');
+    view.cleanup();
+    await sleep(350);
+    assert.equal(calls.length, 1, 'only the initial load ran');
+  });
+
+  it('a query typed during an in-flight load is applied when it settles', async () => {
+    const calls = [];
+    const c = document.createElement('div');
+    renderBrowse(c, {
+      products: (params) => {
+        calls.push(params);
+        // Keep the second load in flight long enough for a fresh debounce
+        // to fire against state.loading.
+        return calls.length === 2
+          ? new Promise(res => setTimeout(() => res(listingPage(0)), 500))
+          : Promise.resolve(listingPage(0));
+      },
+    }, {});
+    await flush();
+    const input = findTag(c, 'INPUT');
+    input.value = 'quick';
+    input.dispatch('input');
+    await sleep(400); // load #2 (slow) is now in flight
+    input.value = 'milk';
+    input.dispatch('input');
+    await sleep(700); // debounce fires mid-flight, then the follow-up load
+    assert.ok(calls.length >= 3, 'follow-up load ran');
+    assert.equal(calls.at(-1).query, 'milk', 'latest query wins');
+  });
+
+  it('submitting does not double-fetch when a debounce is pending', async () => {
+    const calls = [];
+    const c = document.createElement('div');
+    renderBrowse(c, {
+      products: (params) => {
+        calls.push(params);
+        return Promise.resolve(listingPage(0));
+      },
+    }, {});
+    await flush();
+    const input = findTag(c, 'INPUT');
+    input.value = 'bread';
+    input.dispatch('input');
+    findTag(c, 'FORM').dispatch('submit');
+    await sleep(400);
+    assert.equal(calls.length, 2, 'initial load + submit only');
+  });
+});

@@ -41,14 +41,70 @@ export function renderBrowse(container, api, params) {
     offset: 0,
     data: null,
     loading: false,
+    dirty: false,
   };
 
-  // Section elements are held by closure reference instead of re-queried:
-  // render() builds them, and the append path reuses the same nodes.
+  // Chrome (toolbar + results sections) is built once and held by closure
+  // reference: re-creating it per render would drop the input's focus, its
+  // pending debounce, and the keystrokes it holds.
+  let header;
   let resultsInfo;
   let gridWrap;
   let footer;
   let debounceTimer;
+
+  function ensureChrome() {
+    if (header) return;
+    clear(container);
+
+    header = el('div', { className: 'browse-header' });
+    const searchForm = el('form', { className: 'browse-search' });
+    const input = el('input', {
+      name: 'q', 'aria-label': 'Search products',
+      placeholder: 'Search products\u2026',
+      maxlength: '200',
+      value: state.query,
+    });
+    // Bound at toolbar creation, never at view setup: at setup the
+    // container still holds skeleton cards and a selector lookup finds
+    // nothing, which left the search box permanently unwired (#200).
+    input.addEventListener('input', () => {
+      clearTimeout(debounceTimer);
+      debounceTimer = setTimeout(() => {
+        state.query = input.value;
+        state.offset = 0;
+        load();
+      }, 300);
+    });
+    searchForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      // The submit IS the commit; a pending debounce would re-fetch the
+      // same query a second time.
+      clearTimeout(debounceTimer);
+      state.query = input.value;
+      state.offset = 0;
+      load();
+      pushState();
+    });
+    searchForm.appendChild(input);
+    searchForm.appendChild(el('button', { type: 'submit' }, 'Search'));
+    header.appendChild(searchForm);
+
+    const retailerSelect = el('select', {
+      'aria-label': 'Filter by retailer',
+      onChange: e => { state.retailer = e.target.value; state.offset = 0; load(); pushState(); }
+    });
+    retailerSelect.appendChild(el('option', { value: '' }, 'All retailers'));
+    header.appendChild(retailerSelect);
+
+    resultsInfo = el('div', { className: 'results-info' });
+    gridWrap = el('div', { className: 'browse-results' });
+    footer = el('div', { className: 'browse-footer' });
+    container.appendChild(header);
+    container.appendChild(resultsInfo);
+    container.appendChild(gridWrap);
+    container.appendChild(footer);
+  }
 
   function pushState() {
     const q = new URLSearchParams();
@@ -62,8 +118,16 @@ export function renderBrowse(container, api, params) {
   }
 
   async function load(append = false) {
-    if (state.loading) return;
+    if (state.loading) {
+      // A load arrived while one was in flight (typed query, filter change).
+      // Record it so the in-flight load re-runs with the latest state when
+      // it settles — dropping the call would show a label for a query the
+      // grid never applied.
+      state.dirty = true;
+      return;
+    }
     state.loading = true;
+    state.dirty = false;
 
     try {
       const params = { limit: state.limit, offset: state.offset };
@@ -88,8 +152,15 @@ export function renderBrowse(container, api, params) {
       // every non-append page on permanent skeletons (#199).
       state.loading = false;
       render(append);
+      if (state.dirty) load();
     } catch (e) {
       if (!append) {
+        // The container is replaced by the error state; drop the chrome
+        // refs so the next render rebuilds them.
+        header = null;
+        resultsInfo = null;
+        gridWrap = null;
+        footer = null;
         clear(container);
         container.appendChild(createErrorState('Could not load products.', () => { clear(container); load(); }));
       }
@@ -99,57 +170,7 @@ export function renderBrowse(container, api, params) {
   }
 
   function render(append = false) {
-    if (!append) {
-      clear(container);
-
-      const header = el('div', { className: 'browse-header' });
-      const searchForm = el('form', { className: 'browse-search' });
-      const input = el('input', {
-        name: 'q', 'aria-label': 'Search products',
-        placeholder: 'Search products\u2026',
-        maxlength: '200',
-        value: state.query,
-      });
-      // Bound at toolbar creation, never at view setup: at setup the
-      // container still holds skeleton cards and a selector lookup finds
-      // nothing, which left the search box permanently unwired (#200).
-      clearTimeout(debounceTimer);
-      input.addEventListener('input', () => {
-        clearTimeout(debounceTimer);
-        debounceTimer = setTimeout(() => {
-          state.query = input.value;
-          state.offset = 0;
-          load();
-          pushState();
-        }, 300);
-      });
-      searchForm.addEventListener('submit', (e) => {
-        e.preventDefault();
-        state.query = input.value;
-        state.offset = 0;
-        load();
-        pushState();
-      });
-      searchForm.appendChild(input);
-      searchForm.appendChild(el('button', { type: 'submit' }, 'Search'));
-      header.appendChild(searchForm);
-
-      const retailerSelect = el('select', {
-        'aria-label': 'Filter by retailer',
-        onChange: e => { state.retailer = e.target.value; state.offset = 0; load(); pushState(); }
-      });
-      retailerSelect.appendChild(el('option', { value: '' }, 'All retailers'));
-      header.appendChild(retailerSelect);
-      container.appendChild(header);
-
-      resultsInfo = el('div', { className: 'results-info' });
-      container.appendChild(resultsInfo);
-
-      gridWrap = el('div', { className: 'browse-results' });
-      container.appendChild(gridWrap);
-      footer = el('div', { className: 'browse-footer' });
-      container.appendChild(footer);
-    }
+    ensureChrome();
 
     if (state.data) {
       const total = state.data.total || 0;
@@ -193,6 +214,12 @@ export function renderBrowse(container, api, params) {
   load();
 
   return {
+    // A pending debounce must not outlive the view: firing after navigation
+    // would load() and render() into the shared container, painting browse
+    // over the view that replaced it. app.js route() calls this on switch.
+    cleanup() {
+      clearTimeout(debounceTimer);
+    },
     updateParams(newParams) {
       state.query = newParams.q || '';
       state.retailer = newParams.retailer || '';

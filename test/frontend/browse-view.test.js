@@ -1,0 +1,106 @@
+import { describe, it, beforeEach } from 'node:test';
+import assert from 'node:assert/strict';
+
+import { installFakeDom, resetFakeDom, findByText, walk, flush } from './fake-dom.js';
+
+installFakeDom();
+// renderBrowse writes facet state back to the URL on every render; router
+// behavior has its own tests — these stubs just keep pushState honest.
+globalThis.history = { replaceState() {}, pushState() {} };
+globalThis.location = { hash: '' };
+
+const { renderBrowse } = await import('../../public/views/browse.js');
+
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+// A listing page shaped like GET /api/products: `total` rows sliced to the
+// page limit, each row carrying the flat fields productToCard reads.
+function listingPage(total, offset = 0, limit = 42) {
+  const count = Math.max(0, Math.min(limit, total - offset));
+  return {
+    products: Array.from({ length: count }, (_, i) => ({
+      id: `p:${offset + i}`,
+      name: `Product ${offset + i}`,
+      retailerId: 'test',
+      cents: { current: 100 + offset + i },
+      claim: null,
+    })),
+    total,
+    limit,
+    offset,
+  };
+}
+
+function findTag(root, tag) {
+  let hit = null;
+  walk(root, n => { if (!hit && n.tagName === tag) hit = n; });
+  return hit;
+}
+
+describe('browse view (#199: pagination reachable)', () => {
+  beforeEach(resetFakeDom);
+
+  it('renders the Show more button once the first page is below total', async () => {
+    const c = document.createElement('div');
+    renderBrowse(c, { products: () => Promise.resolve(listingPage(100)) }, {});
+    await flush();
+    assert.ok(findByText(c, 'Show more (42 of 100)'), 'load-more button present');
+  });
+
+  it('Show more appends the next page from the loaded offset', async () => {
+    const calls = [];
+    const c = document.createElement('div');
+    renderBrowse(c, {
+      products: (params) => {
+        calls.push(params);
+        return Promise.resolve(listingPage(100, params.offset));
+      },
+    }, {});
+    await flush();
+    findByText(c, 'Show more').dispatch('click');
+    await flush();
+    assert.deepEqual(calls[1], { limit: 42, offset: 42 });
+    assert.ok(findByText(c, 'Show more (84 of 100)'), 'appended page reflected in footer');
+  });
+});
+
+describe('browse view (#200: search wired)', () => {
+  beforeEach(resetFakeDom);
+
+  it('typing in the search box re-queries with the typed text', async () => {
+    const calls = [];
+    const c = document.createElement('div');
+    renderBrowse(c, {
+      products: (params) => {
+        calls.push(params);
+        return Promise.resolve(listingPage(0));
+      },
+    }, {});
+    await flush();
+    const input = findTag(c, 'INPUT');
+    assert.ok(input, 'search input rendered after the first load resolves');
+    input.value = 'milk';
+    input.dispatch('input');
+    await sleep(350);
+    const last = calls.at(-1);
+    assert.equal(last.query, 'milk');
+    assert.equal(last.offset, 0);
+  });
+
+  it('submitting the search form queries immediately with the input value', async () => {
+    const calls = [];
+    const c = document.createElement('div');
+    renderBrowse(c, {
+      products: (params) => {
+        calls.push(params);
+        return Promise.resolve(listingPage(0));
+      },
+    }, {});
+    await flush();
+    const input = findTag(c, 'INPUT');
+    input.value = 'bread';
+    findTag(c, 'FORM').dispatch('submit');
+    await flush();
+    assert.equal(calls.at(-1).query, 'bread');
+  });
+});

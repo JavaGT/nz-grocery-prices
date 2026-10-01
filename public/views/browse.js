@@ -1,4 +1,4 @@
-import { el, clear, qs } from '../utils/dom.js';
+import { el, clear } from '../utils/dom.js';
 import { createProductCard, createSkeletonCard, createEmptyState, createErrorState, signalLabel } from '../components/card.js';
 import { openDetailDialog } from '../components/detail-dialog.js';
 
@@ -43,6 +43,13 @@ export function renderBrowse(container, api, params) {
     loading: false,
   };
 
+  // Section elements are held by closure reference instead of re-queried:
+  // render() builds them, and the append path reuses the same nodes.
+  let resultsInfo;
+  let gridWrap;
+  let footer;
+  let debounceTimer;
+
   function pushState() {
     const q = new URLSearchParams();
     if (state.query) q.set('q', state.query);
@@ -76,6 +83,10 @@ export function renderBrowse(container, api, params) {
       } else {
         state.data = data;
       }
+      // Clear before render: the footer reads state.loading, and rendering
+      // from inside the try means the finally-clear would otherwise strand
+      // every non-append page on permanent skeletons (#199).
+      state.loading = false;
       render(append);
     } catch (e) {
       if (!append) {
@@ -92,13 +103,32 @@ export function renderBrowse(container, api, params) {
       clear(container);
 
       const header = el('div', { className: 'browse-header' });
-      const searchForm = el('form', { className: 'browse-search', onSubmit: e => { e.preventDefault(); state.offset = 0; load(); pushState(); } });
+      const searchForm = el('form', { className: 'browse-search' });
       const input = el('input', {
         name: 'q', 'aria-label': 'Search products',
         placeholder: 'Search products\u2026',
         maxlength: '200',
         value: state.query,
-        onInput: () => { /* debounce handled below */ }
+      });
+      // Bound at toolbar creation, never at view setup: at setup the
+      // container still holds skeleton cards and a selector lookup finds
+      // nothing, which left the search box permanently unwired (#200).
+      clearTimeout(debounceTimer);
+      input.addEventListener('input', () => {
+        clearTimeout(debounceTimer);
+        debounceTimer = setTimeout(() => {
+          state.query = input.value;
+          state.offset = 0;
+          load();
+          pushState();
+        }, 300);
+      });
+      searchForm.addEventListener('submit', (e) => {
+        e.preventDefault();
+        state.query = input.value;
+        state.offset = 0;
+        load();
+        pushState();
       });
       searchForm.appendChild(input);
       searchForm.appendChild(el('button', { type: 'submit' }, 'Search'));
@@ -112,17 +142,14 @@ export function renderBrowse(container, api, params) {
       header.appendChild(retailerSelect);
       container.appendChild(header);
 
-      const resultsInfo = el('div', { className: 'results-info' });
+      resultsInfo = el('div', { className: 'results-info' });
       container.appendChild(resultsInfo);
 
-      const gridWrap = el('div', { className: 'browse-results' });
+      gridWrap = el('div', { className: 'browse-results' });
       container.appendChild(gridWrap);
-      container.appendChild(el('div', { className: 'browse-footer' }));
+      footer = el('div', { className: 'browse-footer' });
+      container.appendChild(footer);
     }
-
-    const resultsInfo = qs('.results-info', container);
-    const gridWrap = qs('.browse-results', container);
-    const footer = qs('.browse-footer', container);
 
     if (state.data) {
       const total = state.data.total || 0;
@@ -152,15 +179,11 @@ export function renderBrowse(container, api, params) {
 
       footer.innerHTML = '';
       if (loaded < total) {
-        if (state.loading) {
-          for (let i = 0; i < 4; i++) footer.appendChild(createSkeletonCard());
-        } else {
-          const loadMore = el('button', {
-            className: 'btn btn-outline load-more',
-            onClick: () => { state.offset = loaded; load(true); }
-          }, `Show more (${loaded} of ${total})`);
-          footer.appendChild(loadMore);
-        }
+        const loadMore = el('button', {
+          className: 'btn btn-outline load-more',
+          onClick: () => { state.offset = loaded; load(true); }
+        }, `Show more (${loaded} of ${total})`);
+        footer.appendChild(loadMore);
       }
     }
 
@@ -168,20 +191,6 @@ export function renderBrowse(container, api, params) {
   }
 
   load();
-
-  const input = qs('.browse-search input', container);
-  if (input) {
-    let debounceTimer;
-    input.addEventListener('input', () => {
-      clearTimeout(debounceTimer);
-      debounceTimer = setTimeout(() => {
-        state.query = input.value;
-        state.offset = 0;
-        load();
-        pushState();
-      }, 300);
-    });
-  }
 
   return {
     updateParams(newParams) {

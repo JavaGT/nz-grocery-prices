@@ -233,6 +233,35 @@ describe('ProjectionRepository rebuild', () => {
     } finally { rmSync(dir, { recursive: true }); }
   });
 
+  it('query survives poisoned source_data/promotion_data columns and degrades to absent (#207)', () => {
+    const { dir } = tmp();
+    const jsonlPath = join(dir, 'poison.jsonl');
+    const dbPath = join(dir, 'poison.db');
+    writeFileSync(jsonlPath, [
+      v2product('paknsave:123', { name: 'Milk', brand: 'Anchor' }),
+      v2store('paknsave:s1', { name: 'PAKnSAVE Royal Oak' }),
+      v2offer('paknsave:123', 'paknsave:s1', { regularCents: 550 }),
+    ].join('\n') + '\n');
+    try {
+      const r = new ProjectionRepository(jsonlPath, dbPath);
+      r.rebuild();
+      r.open();
+      // Poison all three JSON columns directly in the built projection: a
+      // malformed field must cost itself, never the whole read (#180 class).
+      r.db.prepare(
+        "UPDATE offer_revisions SET source_data = '{oops', promotion_data = '{oops', comparative = '{oops'"
+      ).run();
+      const observations = r.query();
+      assert.equal(observations.length, 1);
+      const o = observations[0];
+      assert.equal(o.price.regularCents, 550, 'scalar price survives');
+      assert.deepEqual(o.source, { retailerProductId: null, adapter: null, url: null });
+      assert.equal(o.promotion, undefined, 'malformed claim renders no promotion');
+      assert.equal(o.price.comparative, undefined);
+      r.close();
+    } finally { rmSync(dir, { recursive: true }); }
+  });
+
   it('query returns empty array when no offers match', () => {
     const { dir } = tmp();
     const jsonlPath = join(dir, 'emptyq.jsonl');

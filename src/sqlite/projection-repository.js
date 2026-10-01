@@ -624,8 +624,12 @@ export class ProjectionRepository {
         try { price.comparative = JSON.parse(row.comparative); } catch { /* ignore */ }
       }
 
-      const sourceData = JSON.parse(row.source_data || '{}');
-      const promotionData = row.promotion_data ? JSON.parse(row.promotion_data) : undefined;
+      let sourceData = {};
+      try { sourceData = JSON.parse(row.source_data || '{}'); } catch { /* ignore */ }
+      let promotionData;
+      if (row.promotion_data) {
+        try { promotionData = JSON.parse(row.promotion_data); } catch { /* ignore */ }
+      }
 
       const product = { id: row.product_id };
       if (row.product_name) product.name = row.product_name;

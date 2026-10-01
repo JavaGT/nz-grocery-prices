@@ -233,31 +233,50 @@ describe('ProjectionRepository rebuild', () => {
     } finally { rmSync(dir, { recursive: true }); }
   });
 
-  it('query survives poisoned source_data/promotion_data columns and degrades to absent (#207)', () => {
+  it('query survives poisoned JSON columns; each malformed field costs only itself (#207)', () => {
     const { dir } = tmp();
     const jsonlPath = join(dir, 'poison.jsonl');
     const dbPath = join(dir, 'poison.db');
     writeFileSync(jsonlPath, [
       v2product('paknsave:123', { name: 'Milk', brand: 'Anchor' }),
       v2store('paknsave:s1', { name: 'PAKnSAVE Royal Oak' }),
-      v2offer('paknsave:123', 'paknsave:s1', { regularCents: 550 }),
+      v2offer('paknsave:123', 'paknsave:s1', { regularCents: 550 }, {
+        promotion: { type: 'SPECIAL', savePercent: 10 },
+      }),
+      v2snapshot('paknsave:s1', ['paknsave:123\x00paknsave:s1'], [], { observedAt: '2026-07-13T12:10:00.000Z' }),
     ].join('\n') + '\n');
     try {
       const r = new ProjectionRepository(jsonlPath, dbPath);
       r.rebuild();
       r.open();
-      // Poison all three JSON columns directly in the built projection: a
-      // malformed field must cost itself, never the whole read (#180 class).
-      r.db.prepare(
-        "UPDATE offer_revisions SET source_data = '{oops', promotion_data = '{oops', comparative = '{oops'"
-      ).run();
-      const observations = r.query();
-      assert.equal(observations.length, 1);
-      const o = observations[0];
-      assert.equal(o.price.regularCents, 550, 'scalar price survives');
+
+      // Valid-JSON null parses cleanly but is not an object — degrade, never throw.
+      r.db.prepare("UPDATE offer_revisions SET source_data = 'null'").run();
+      let o = r.query()[0];
       assert.deepEqual(o.source, { retailerProductId: null, adapter: null, url: null });
+      assert.deepEqual(o.promotion, { type: 'SPECIAL', savePercent: 10 }, 'untouched claim survives');
+
+      // Malformed source_data costs the source fields only.
+      r.db.prepare("UPDATE offer_revisions SET source_data = '{oops'").run();
+      o = r.query()[0];
+      assert.deepEqual(o.source, { retailerProductId: null, adapter: null, url: null });
+      assert.deepEqual(o.promotion, { type: 'SPECIAL', savePercent: 10 });
+
+      // Malformed promotion_data costs the claim only; a restored source reads verbatim.
+      r.db.prepare(
+        "UPDATE offer_revisions SET source_data = ?, promotion_data = '{oops', comparative = '{oops'"
+      ).run(JSON.stringify({ retailerProductId: '123', adapter: 'test', url: 'https://example.com' }));
+      o = r.query()[0];
+      assert.equal(o.source.retailerProductId, '123');
+      assert.equal(o.source.adapter, 'test');
       assert.equal(o.promotion, undefined, 'malformed claim renders no promotion');
       assert.equal(o.price.comparative, undefined);
+      assert.equal(o.price.regularCents, 550, 'scalar price survives');
+
+      // Poisoned special_snapshots must not break the listing states either.
+      r.db.prepare("UPDATE special_snapshots SET added = '{oops', removed = 'null'").run();
+      o = r.query()[0];
+      assert.equal(o.price.regularCents, 550);
       r.close();
     } finally { rmSync(dir, { recursive: true }); }
   });

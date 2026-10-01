@@ -626,9 +626,11 @@ export class ProjectionRepository {
 
       let sourceData = {};
       try { sourceData = JSON.parse(row.source_data || '{}'); } catch { /* ignore */ }
+      if (sourceData === null || typeof sourceData !== 'object') sourceData = {};
       let promotionData;
       if (row.promotion_data) {
         try { promotionData = JSON.parse(row.promotion_data); } catch { /* ignore */ }
+        if (promotionData === null || typeof promotionData !== 'object') promotionData = undefined;
       }
 
       const product = { id: row.product_id };
@@ -690,8 +692,12 @@ export class ProjectionRepository {
       state.known = true;
       state.lastSeenAt = snap.observed_at;
 
-      const added = JSON.parse(snap.added || '[]');
-      const removed = JSON.parse(snap.removed || '[]');
+      let added = [];
+      try { added = JSON.parse(snap.added || '[]'); } catch { /* ignore */ }
+      if (!Array.isArray(added)) added = [];
+      let removed = [];
+      try { removed = JSON.parse(snap.removed || '[]'); } catch { /* ignore */ }
+      if (!Array.isArray(removed)) removed = [];
       for (const id of added) state.active.add(id);
       for (const id of removed) state.active.delete(id);
     }

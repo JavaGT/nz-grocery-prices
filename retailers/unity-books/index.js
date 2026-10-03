@@ -31,11 +31,14 @@ export function parseProductLinks(html) {
  * single store descriptor (#159) — `scopeId` is read from it rather than
  * hardcoded so a non-default scope cannot be silently dropped. */
 export function mapPdpHtml(html, productPath, store) {
-  // React renders the price as `$<!-- -->38.00` — strip comments first.
+  // React renders the price as `$<!-- -->38.00`; the comment form must be
+  // matched on the RAW html — comments are stripped below, and a bare
+  // "first $ in the page" fallback grabs nav/banner prices instead (#221).
   const flat = html.replace(/<!--[\s\S]*?-->/g, "");
-  const priceMatch = flat.match(
-    /class="[^"]*font-bold[^"]*"[^>]*>\s*\$<!-- -->?([\d,.]+)/,
-  ) ?? flat.match(/\$<!-- -->([\d,.]+)/) ?? flat.match(/\$([\d,.]+)/);
+  const priceMatch =
+    html.match(/class="[^"]*font-bold[^"]*"[^>]*>\s*\$<!--\s*-->\s*([\d,.]+)/) ??
+    html.match(/\$<!--\s*-->([\d,.]+)/) ??
+    flat.match(/class="[^"]*font-bold[^"]*"[^>]*>\s*\$([\d,.]+)/);
   const regularCents = priceMatch ? toCents(priceMatch[1]) : undefined;
   const rawTitle = flat.match(/<title[^>]*>([^<]+)<\/title>/i)?.[1] ?? "";
   // strip the trailing " - Unity Books" site suffix

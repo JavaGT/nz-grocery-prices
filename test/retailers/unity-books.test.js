@@ -25,6 +25,28 @@ test("unity-books client store carries the derived online scope (#159)", () => {
   });
 });
 
+test("mapPdpHtml reads the React comment-break price, not the first $ in the page (#221)", () => {
+  // The nav banner carries a price BEFORE the product price: the live page
+  // renders `$<!-- -->38.00`, so the extractor must match the comment form on
+  // the raw HTML instead of grabbing the first dollar figure anywhere.
+  const html = `<html><head><title>Deep Work - Unity Books</title></head>
+<body><nav>New releases from $5.00</nav>
+<span class="font-bold">$<!-- -->38.00</span></body></html>`;
+  const spec = mapPdpHtml(html, "/products/deep-work", createClient().store);
+  const observation = buildObservation({ ...spec, observedAt: "2026-09-06T00:00:00.000Z" });
+  assert.equal(observation.price.regularCents, 3800);
+});
+
+test("mapPdpHtml comment-free fallback stays anchored to the price element (#221)", () => {
+  // When a page ships without the React comment, the stripped-text fallback
+  // must anchor to the price element class — never the first $ in the page.
+  const html = `<html><head><title>Deep Work - Unity Books</title></head>
+<body><nav>Sale $5.00</nav><span class="font-bold">$38.00</span></body></html>`;
+  const spec = mapPdpHtml(html, "/products/deep-work", createClient().store);
+  const observation = buildObservation({ ...spec, observedAt: "2026-09-06T00:00:00.000Z" });
+  assert.equal(observation.price.regularCents, 3800);
+});
+
 test("mapPdpHtml derives storeId from the store scopeId, never a literal (#159)", () => {
   // The old client hardcoded storeId "online" and dropped scopeId from its
   // store descriptor, so any non-default scope was silently lost.

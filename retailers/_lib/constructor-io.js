@@ -9,7 +9,7 @@
  */
 
 import { getJson, onlineStore } from "./http.js";
-import { buildObservation } from "./observation.js";
+import { buildObservation, gtinFromDigits } from "./observation.js";
 
 const CONSTRUCTOR_HOST = "https://ac.cnstrc.com";
 
@@ -35,7 +35,7 @@ export function mapConstructorItem(item, store) {
     item?.variations?.[0]?.data?.prices?.find?.((p) => p.type === "list")?.amount,
   );
   const listCents = Number.isFinite(listPrice) ? Math.round(listPrice * 100) : undefined;
-  const gtin = String(item?.variations?.[0]?.data?.apn ?? "").replace(/\D/g, "");
+  const gtin = gtinFromDigits(item?.variations?.[0]?.data?.apn);
   return {
     slug: store.retailer,
     storeId: store.scopeId,
@@ -45,7 +45,7 @@ export function mapConstructorItem(item, store) {
     url: data.uri ? `${store.origin}${data.uri}` : undefined,
     name,
     brand: typeof data.Brand === "string" && data.Brand ? data.Brand : undefined,
-    gtin: gtin.length >= 8 && gtin.length <= 14 ? gtin : undefined,
+    gtin,
     image: typeof data.image_url === "string" ? data.image_url : undefined,
     regularCents: listCents !== undefined && listCents > regularCents ? listCents : regularCents,
     ...(listCents !== undefined && listCents > regularCents ? { promoCents: regularCents } : {}),

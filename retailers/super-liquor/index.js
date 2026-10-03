@@ -8,7 +8,7 @@
  */
 
 import { AlgoliaSearchClient } from "../_lib/algolia.js";
-import { toCents } from "../_lib/observation.js";
+import { gtinFromDigits, toCents } from "../_lib/observation.js";
 
 export const RETAILER = {
   slug: "super-liquor",
@@ -25,12 +25,12 @@ export function mapHit(hit) {
   const oldValue = Number(hit?.ProductPrice?.OldPriceValue);
   const oldCents = Number.isFinite(oldValue) ? toCents(oldValue) : undefined;
   const onSale = oldCents !== undefined && oldCents > currentCents;
-  const skuDigits = String(hit?.Sku ?? "").replace(/\D/g, "");
+  const gtin = gtinFromDigits(hit?.Sku);
   return {
     retailerProductId: String(hit?.Id ?? hit?.objectID ?? ""),
     url: hit?.SeName ? `${RETAILER.origin}/${hit.SeName}` : undefined,
     name: hit?.Name,
-    ...(skuDigits.length >= 6 && skuDigits.length <= 14 ? { gtin: skuDigits } : {}),
+    ...(gtin ? { gtin } : {}),
     image: hit?.PictureModels?.[0]?.ImageUrl ?? hit?.AutoCompleteImageUrl ?? undefined,
     regularCents: onSale ? oldCents : currentCents,
     ...(onSale ? { promoCents: currentCents } : {}),

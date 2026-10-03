@@ -1,7 +1,20 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { toCents, minorUnitsToCents, promotionFor, buildObservation } from "../../retailers/_lib/observation.js";
+import { toCents, minorUnitsToCents, promotionFor, buildObservation, gtinFromDigits } from "../../retailers/_lib/observation.js";
 import { parseObservation } from "../../src/domain/observation.js";
+
+test("gtinFromDigits accepts only 8–14 digit GS1 lengths (#218)", () => {
+  // GTIN-8 is the shortest real GS1 key; 6–7 digit stock numbers are not
+  // barcodes and must never reach the auto_gtin match path.
+  assert.equal(gtinFromDigits("9412345 67890-1"), "9412345678901");
+  assert.equal(gtinFromDigits("12345678"), "12345678");
+  assert.equal(gtinFromDigits(1234567890123), "1234567890123");
+  assert.equal(gtinFromDigits("1234567"), undefined);
+  assert.equal(gtinFromDigits("12345"), undefined);
+  assert.equal(gtinFromDigits("123456789012345678"), undefined);
+  assert.equal(gtinFromDigits(""), undefined);
+  assert.equal(gtinFromDigits(undefined), undefined);
+});
 
 test("toCents parses display prices and rejects junk", () => {
   assert.equal(toCents(3.5), 350);

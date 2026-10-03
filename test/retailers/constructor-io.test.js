@@ -103,6 +103,17 @@ test("mapConstructorItem derives cents, promo, and a validated GTIN", () => {
   assert.equal(spec.url, "https://km.example/p/43684687");
 });
 
+test("apn promotes to gtin only at GTIN length 8–14 (#218)", () => {
+  const short = mapConstructorItem(itemFixture({
+    variations: [{ data: { price: 3.5, apn: "123456" } }],
+  }), STORE);
+  assert.equal(short.gtin, undefined);
+  const gtin8 = mapConstructorItem(itemFixture({
+    variations: [{ data: { price: 3.5, apn: "12345678" } }],
+  }), STORE);
+  assert.equal(gtin8.gtin, "12345678");
+});
+
 test("collectProducts honors maxPages as the runner-contract alias for maxPagesPerQuery", async () => {
   const requested = [];
   const fullPage = { response: { results: [itemFixture()] } };

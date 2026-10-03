@@ -11,7 +11,7 @@
  */
 
 import { BROWSER_UA, getJson, onlineStore } from "./http.js";
-import { buildObservation, toCents } from "./observation.js";
+import { buildObservation, gtinFromDigits, toCents } from "./observation.js";
 
 const DEFAULT_LIMIT = 250;
 
@@ -25,11 +25,6 @@ const SHOPIFY_PACE_KEY = "platform:shopify";
 /** Pure: extract the products array from a products.json payload. */
 export function parseShopifyProducts(json) {
   return Array.isArray(json?.products) ? json.products : [];
-}
-
-function digitsOnly(value) {
-  const digits = String(value ?? "").replace(/\D/g, "");
-  return digits.length >= 6 && digits.length <= 14 ? digits : undefined;
 }
 
 /** Pure: one observation per variant of a Shopify product. */
@@ -64,7 +59,7 @@ export function toShopifyObservations(product, store, options = {}) {
         url,
         name: product.title,
         brand: product.vendor,
-        gtin: digitsOnly(variant.barcode),
+        gtin: gtinFromDigits(variant.barcode),
         categories,
         image,
         regularCents: base,

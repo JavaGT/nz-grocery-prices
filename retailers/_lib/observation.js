@@ -38,6 +38,17 @@ export function minorUnitsToCents(value, minorUnit = 2) {
   return Math.round(number * 10 ** (2 - scale));
 }
 
+/**
+ * Digits-only GTIN candidate: 8–14 digits (GTIN-8 is the shortest real GS1
+ * key; 6–7 digit stock numbers are not barcodes). One acceptance threshold
+ * for every adapter (#218) so short codes never reach the auto_gtin match
+ * path. Returns undefined for anything else.
+ */
+export function gtinFromDigits(value) {
+  const digits = String(value ?? "").replace(/\D/g, "");
+  return digits.length >= 8 && digits.length <= 14 ? digits : undefined;
+}
+
 function asNonEmptyString(value) {
   return typeof value === "string" && value.trim().length > 0 ? value.trim() : undefined;
 }
@@ -92,7 +103,6 @@ export function buildObservation(spec) {
 
   const promoCents = Number.isInteger(spec.promoCents) ? spec.promoCents : undefined;
   const memberCents = Number.isInteger(spec.memberCents) ? spec.memberCents : undefined;
-  const effectiveCents = promoCents ?? memberCents ?? regularCents;
   const promotion = spec.promotion !== undefined
     ? spec.promotion
     : promoCents !== undefined

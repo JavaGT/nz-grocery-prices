@@ -42,6 +42,21 @@ test("parseShopifyProducts extracts the products array and tolerates junk", () =
   assert.deepEqual(parseShopifyProducts({ products: "nope" }), []);
 });
 
+test("a 6-digit stock code is not promoted to gtin (#218)", () => {
+  const [short] = toShopifyObservations(
+    productFixture({ variants: [{ id: 9005, price: "10.00", compare_at_price: null, barcode: "123456" }] }),
+    STORE,
+    { observedAt: "2026-09-06T00:00:00.000Z" },
+  );
+  assert.equal(short.product.gtin, undefined);
+  const [gtin8] = toShopifyObservations(
+    productFixture({ variants: [{ id: 9006, price: "10.00", compare_at_price: null, barcode: "12345678" }] }),
+    STORE,
+    { observedAt: "2026-09-06T00:00:00.000Z" },
+  );
+  assert.equal(gtin8.product.gtin, "12345678");
+});
+
 test("toShopifyObservations maps a simple variant to a valid observation", () => {
   const [observation] = toShopifyObservations(productFixture(), STORE, {
     observedAt: "2026-09-06T00:00:00.000Z",

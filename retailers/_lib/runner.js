@@ -91,10 +91,15 @@ export async function runCollect(ctx, importMeta) {
   const valid = observations.map((observation) => parseObservation(observation));
   if (!args.stdout) {
     assertNotLiveArchive(args.out);
-    if (args.force) {
-      await writeFile(args.out, `${valid.map((o) => JSON.stringify(o)).join("\n")}\n`, "utf8");
-    } else {
-      await appendFile(args.out, `${valid.map((o) => JSON.stringify(o)).join("\n")}\n`, "utf8");
+    // A zero-valid run exits 1 below; writing the empty join would append a
+    // stray blank line to an append-mode archive fragment (#224).
+    if (valid.length > 0) {
+      const payload = `${valid.map((o) => JSON.stringify(o)).join("\n")}\n`;
+      if (args.force) {
+        await writeFile(args.out, payload, "utf8");
+      } else {
+        await appendFile(args.out, payload, "utf8");
+      }
     }
     console.log(
       `${slug}: wrote ${valid.length} observations (${observations.length - valid.length} rejected) to ${args.out}`,

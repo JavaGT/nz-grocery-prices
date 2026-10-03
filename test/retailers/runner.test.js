@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs, runCollect } from "../../retailers/_lib/runner.js";
@@ -131,6 +131,26 @@ test("runCollect marks zero valid observations as a failure", async () => {
       assert.deepEqual(valid, []);
       assert.equal(process.exitCode, 1);
     });
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("runCollect leaves the out file untouched on a zero-valid run (#224)", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "runner-blank-"));
+  const out = join(dir, "observations.jsonl");
+  const ctx = {
+    RETAILER: { slug: "fake" },
+    createClient: () => ({ collectProducts: async () => [] }),
+  };
+  try {
+    await writeFile(out, `${JSON.stringify(observation(1))}\n`, "utf8");
+    const before = await readFile(out, "utf8");
+    await withArgv(["--out", out], async () => {
+      await runCollect(ctx, {});
+      assert.equal(process.exitCode, 1);
+    });
+    assert.equal(await readFile(out, "utf8"), before, "no stray blank line may be appended");
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

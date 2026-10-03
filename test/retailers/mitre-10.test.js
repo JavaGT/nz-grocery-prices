@@ -91,6 +91,45 @@ test("fetchProductDetail returns undefined for sitemap-lagged delistings (404/41
   assert.equal(detail.code, "52375");
 });
 
+test("pageSize bounds detail attempts, not successes (#220)", async () => {
+  // A shard of mostly delisted products must not turn a bounded run into an
+  // unbounded crawl: 404/unmappable details spend the request budget too.
+  const detailRequests = [];
+  const shardXml = `<urlset>${[1, 2, 3, 4, 5]
+    .map((n) => `<url><loc>https://www.mitre10.co.nz/shop/item-${n}/p/${n}</loc></url>`)
+    .join("")}</urlset>`;
+  const fetchStub = async (url) => {
+    const target = String(url);
+    if (target.endsWith("/sitemap.xml")) {
+      return {
+        ok: true,
+        status: 200,
+        headers: { get: () => "text/xml" },
+        text: async () => "<urlset><url><loc>https://www.mitre10.co.nz/sitemap/Product-en-NZD-0.xml</loc></url></urlset>",
+      };
+    }
+    if (target.includes("Product-en-NZD-0")) {
+      return { ok: true, status: 200, headers: { get: () => "text/xml" }, text: async () => shardXml };
+    }
+    const code = target.match(/\/products\/(\d+)\?/)?.[1];
+    detailRequests.push(code);
+    if (code === "3") return { ok: false, status: 404, headers: { get: () => undefined } };
+    return {
+      ok: true,
+      status: 200,
+      headers: { get: () => "application/json" },
+      json: async () => ({ code, name: `Widget ${code}`, price: { value: 5 } }),
+    };
+  };
+  const client = createClient({ fetch: fetchStub });
+  const observations = await client.collectProducts({
+    pageSize: 3,
+    observedAt: "2026-09-06T00:00:00.000Z",
+  });
+  assert.deepEqual(detailRequests, ["1", "2", "3"], "the budget is spent on attempts");
+  assert.equal(observations.length, 2, "the 404 spends budget but yields nothing");
+});
+
 test("fetchProductDetail still throws on infrastructure failures (500)", async () => {
   await assert.rejects(
     fetchProductDetail("1", {

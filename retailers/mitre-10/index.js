@@ -116,15 +116,18 @@ export class Mitre10Client {
    * Collect by walking sitemap shards and fetching each product's OCC
    * detail. Speaking the shared runner contract: `maxPages` bounds the
    * number of sitemap shards per run and `pageSize` bounds the total
-   * product detail requests (the real cost — one request per product).
+   * product detail attempts (the real cost — one request per product).
+   * Dead or unmappable details spend that budget too (#60, #220):
+   * otherwise a shard full of stale URLs turns a bounded run into an
+   * unbounded crawl.
    */
   async collectProducts({ maxPages = 1, pageSize = 200, observedAt } = {}) {
     const store = this.store;
     const shards = (await listShardUrls({ fetch: this.#fetch, timeout: this.#timeout })).slice(0, maxPages);
     const observations = [];
-    let fetched = 0;
+    let attempted = 0;
     for (const shard of shards) {
-      if (fetched >= pageSize) break;
+      if (attempted >= pageSize) break;
       const xml = await getText(shard, {
         fetch: this.#fetch,
         headers: { "user-agent": this.userAgent },
@@ -133,9 +136,10 @@ export class Mitre10Client {
         operation: "mitre-10 sitemap shard",
       });
       for (const productUrl of parseShardProductUrls(xml)) {
-        if (fetched >= pageSize) break;
+        if (attempted >= pageSize) break;
         const code = productUrl.match(/\/p\/(\d+)$/)?.[1];
         if (!code) continue;
+        attempted += 1;
         const detail = await fetchProductDetail(code, {
           fetch: this.#fetch,
           timeout: this.#timeout,
@@ -145,10 +149,7 @@ export class Mitre10Client {
         const observation = spec
           ? buildObservation({ ...spec, observedAt })
           : undefined;
-        if (observation) {
-          observations.push(observation);
-          fetched += 1;
-        }
+        if (observation) observations.push(observation);
       }
     }
     return observations;

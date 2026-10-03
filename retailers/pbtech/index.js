@@ -58,8 +58,9 @@ export function createClient(options = {}) {
     scopeName: "PB Tech Online",
     categories: options.categories ?? CATEGORIES,
     profile: PROFILE,
-    // category pages are single-page SSR; maxPages stays 1 per category
-    pageSize: 90,
+    // Category pages are single-page SSR with client-side pagination —
+    // every ?p=2 request returns identical tiles, so stop after page 1 (#222).
+    maxPages: 1,
     ...options,
   });
 }

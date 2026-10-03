@@ -165,6 +165,9 @@ export class HtmlGridClient {
     // fits SFCC-style grids and requires pageSize.
     this.pagination = options.pagination ?? "page";
     this.pageSize = options.pageSize ?? 24;
+    // per-client page ceiling; a call-time maxPages (runner --max-pages)
+    // still overrides it (#222)
+    this.maxPages = options.maxPages ?? 50;
     this.headers = { "user-agent": options.userAgent ?? BROWSER_UA, ...options.headers };
     this.#fetch = options.fetch ?? globalThis.fetch;
     this.#timeout = options.timeout ?? 20000;
@@ -199,7 +202,7 @@ export class HtmlGridClient {
     return parseHtmlTiles(html, this.profile);
   }
 
-  async collectProducts({ maxPages = 50, observedAt } = {}) {
+  async collectProducts({ maxPages = this.maxPages, observedAt } = {}) {
     const store = this.store;
     const seen = new Map(); // tile id -> { tile, category label }
     for (const category of this.categories) {

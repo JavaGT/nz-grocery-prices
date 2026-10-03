@@ -17,12 +17,14 @@ describe('server entry (main)', () => {
     });
     let stderr = '';
     child.stderr.on('data', (d) => { stderr += d; });
+    // 'close', not 'exit': the stdio pipes must be drained before the
+    // stderr assertions run, or the last chunk can race past 'exit'.
     const code = await new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         child.kill('SIGKILL');
         reject(new Error('entry process did not exit within 15s'));
       }, 15000);
-      child.on('exit', (c) => { clearTimeout(timer); resolve(c); });
+      child.on('close', (c) => { clearTimeout(timer); resolve(c); });
       child.on('error', (e) => { clearTimeout(timer); reject(e); });
     });
     assert.equal(code, 1);

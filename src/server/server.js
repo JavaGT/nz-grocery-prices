@@ -166,11 +166,20 @@ export class Server {
     return this;
   }
 
-  start(port = 0) {
-    return new Promise(resolve => {
+  start(port = 0, host) {
+    return new Promise((resolve, reject) => {
       this.#startedAt = this.#clock();
       this.#server = createServer((req, res) => this.#handle(req, res));
-      this.#server.listen(port, () => resolve(this.#server.address().port));
+      // listen() failures (EADDRINUSE, EACCES, …) arrive as an 'error'
+      // event, never as a rejected promise; without this handler the
+      // process dies on an uncaught exception instead of letting the
+      // caller print one clean line. Detached after listen so late server
+      // errors keep their crash semantics.
+      this.#server.once('error', reject);
+      this.#server.listen(port, host, () => {
+        this.#server.removeListener('error', reject);
+        resolve(this.#server.address().port);
+      });
     });
   }
 

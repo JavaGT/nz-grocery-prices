@@ -361,8 +361,11 @@ function main() {
 
   const app = createAppServer();
 
-  app.server.start(port).then(actualPort => {
+  app.server.start(port, host).then(actualPort => {
     console.log(`[server] price·minder listening on http://${host}:${actualPort}`);
+  }, err => {
+    console.error(`[server] failed to start on ${host}:${port}: ${err.message}`);
+    process.exit(1);
   });
 
   const shutdown = () => {
@@ -371,6 +374,9 @@ function main() {
       try { app.appDb.close(); } catch {}
       try { app.projectionReader?.close(); } catch {}
       process.exit(0);
+    }, err => {
+      console.error(`[server] shutdown failed: ${err.message}`);
+      process.exit(1);
     });
   };
 

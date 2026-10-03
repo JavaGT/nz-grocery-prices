@@ -156,6 +156,32 @@ test("runCollect leaves the out file untouched on a zero-valid run (#224)", asyn
   }
 });
 
+test("zero-valid --force run still completes the write (nightly import contract, #224)", async () => {
+  // defaultImportSlug readFileSync must not ENOENT on an empty outcome, and
+  // the truncated snapshot carries no stray blank line.
+  const dir = await mkdtemp(join(tmpdir(), "runner-force-empty-"));
+  const out = join(dir, "observations.jsonl");
+  const ctx = {
+    RETAILER: { slug: "fake" },
+    createClient: () => ({ collectProducts: async () => [] }),
+  };
+  try {
+    await writeFile(out, `${JSON.stringify(observation(1))}\n`, "utf8");
+    await withArgv(["--out", out, "--force"], async () => {
+      await runCollect(ctx, {});
+      assert.equal(process.exitCode, 1);
+    });
+    assert.equal(await readFile(out, "utf8"), "", "stale snapshot truncated to empty");
+    const fresh = join(dir, "fresh.jsonl");
+    await withArgv(["--out", fresh, "--force"], async () => {
+      await runCollect(ctx, {});
+    });
+    assert.equal(await readFile(fresh, "utf8"), "", "first-ever empty run still writes the file");
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
 test("runCollect exits 2 without --out or --stdout", async () => {
   const ctx = {
     RETAILER: { slug: "fake" },

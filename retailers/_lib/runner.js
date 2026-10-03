@@ -91,15 +91,20 @@ export async function runCollect(ctx, importMeta) {
   const valid = observations.map((observation) => parseObservation(observation));
   if (!args.stdout) {
     assertNotLiveArchive(args.out);
-    // A zero-valid run exits 1 below; writing the empty join would append a
-    // stray blank line to an append-mode archive fragment (#224).
-    if (valid.length > 0) {
-      const payload = `${valid.map((o) => JSON.stringify(o)).join("\n")}\n`;
-      if (args.force) {
-        await writeFile(args.out, payload, "utf8");
-      } else {
-        await appendFile(args.out, payload, "utf8");
-      }
+    if (args.force) {
+      // --force rewrites the snapshot, and the nightly import contract
+      // treats an ok/empty outcome as a completed write: a zero-valid run
+      // still truncates to an empty file (defaultImportSlug readFileSync
+      // must not ENOENT) instead of skipping the write.
+      await writeFile(
+        args.out,
+        valid.length > 0 ? `${valid.map((o) => JSON.stringify(o)).join("\n")}\n` : "",
+        "utf8",
+      );
+    } else if (valid.length > 0) {
+      // A zero-valid append run exits 1 below; writing the empty join would
+      // append a stray blank line to an append-mode archive fragment (#224).
+      await appendFile(args.out, `${valid.map((o) => JSON.stringify(o)).join("\n")}\n`, "utf8");
     }
     console.log(
       `${slug}: wrote ${valid.length} observations (${observations.length - valid.length} rejected) to ${args.out}`,

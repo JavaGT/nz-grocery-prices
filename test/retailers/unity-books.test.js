@@ -47,6 +47,18 @@ test("mapPdpHtml comment-free fallback stays anchored to the price element (#221
   assert.equal(observation.price.regularCents, 3800);
 });
 
+test("mapPdpHtml class anchor outranks a bare comment-form price anywhere (#221)", () => {
+  // The nav price uses the React comment form; the product price carries the
+  // class but no comment. A class anchor is stronger evidence than the bare
+  // comment form, so the anchored match must win regardless of page order.
+  const html = `<html><head><title>Deep Work - Unity Books</title></head>
+<body><nav>From $<!-- -->5.00</nav>
+<span class="font-bold">$38.00</span></body></html>`;
+  const spec = mapPdpHtml(html, "/products/deep-work", createClient().store);
+  const observation = buildObservation({ ...spec, observedAt: "2026-09-06T00:00:00.000Z" });
+  assert.equal(observation.price.regularCents, 3800);
+});
+
 test("mapPdpHtml derives storeId from the store scopeId, never a literal (#159)", () => {
   // The old client hardcoded storeId "online" and dropped scopeId from its
   // store descriptor, so any non-default scope was silently lost.

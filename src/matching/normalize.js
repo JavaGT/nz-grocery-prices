@@ -3,12 +3,21 @@ export const STOP_WORDS = new Set([
   'is', 'it', 'by', '&',
 ]);
 
+// GTIN-8/12/13/14 → canonical zero-padded 14-digit string, so padded and
+// unpadded variants of the same number group as one identity. A bad GS1
+// mod-10 check digit returns null: one corrupted digit in a retailer feed
+// must fall to fuzzy candidacy, never auto-confirm a pair.
 export function normalizeGTIN(gtin) {
   if (gtin == null) return null;
   const cleaned = String(gtin).replace(/\s+/g, '');
   if (!/^\d+$/.test(cleaned)) return null;
   if (cleaned.length < 8 || cleaned.length > 14) return null;
-  return cleaned;
+  let sum = 0;
+  for (let i = cleaned.length - 2, weight = 3; i >= 0; i -= 1, weight = 4 - weight) {
+    sum += Number(cleaned[i]) * weight;
+  }
+  if ((10 - (sum % 10)) % 10 !== Number(cleaned[cleaned.length - 1])) return null;
+  return cleaned.padStart(14, '0');
 }
 
 export function normalizeBrand(brand) {

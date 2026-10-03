@@ -35,8 +35,8 @@ describe('canonicalPair', () => {
 describe('findGtinMatches', () => {
   it('finds exact GTIN match across retailers', () => {
     const products = [
-      product({ id: 'paknsave:1', gtin: '9412345678901', retailer_id: 'paknsave' }),
-      product({ id: 'newworld:1', gtin: '9412345678901', retailer_id: 'newworld' }),
+      product({ id: 'paknsave:1', gtin: '9412345678904', retailer_id: 'paknsave' }),
+      product({ id: 'newworld:1', gtin: '9412345678904', retailer_id: 'newworld' }),
     ];
     const matches = findGtinMatches(products);
     assert.equal(matches.length, 1);
@@ -48,8 +48,8 @@ describe('findGtinMatches', () => {
 
   it('pairs GTINs that normalize to the same value and hashes them stably', () => {
     const products = [
-      product({ id: 'paknsave:1', gtin: '9412345678901', retailer_id: 'paknsave' }),
-      product({ id: 'newworld:1', gtin: ' 9412345678901 ', retailer_id: 'newworld' }),
+      product({ id: 'paknsave:1', gtin: '9412345678904', retailer_id: 'paknsave' }),
+      product({ id: 'newworld:1', gtin: ' 9412345678904 ', retailer_id: 'newworld' }),
     ];
     const matches = findGtinMatches(products);
     assert.equal(matches.length, 1, 'whitespace-variant GTINs must pair');
@@ -57,8 +57,8 @@ describe('findGtinMatches', () => {
     assert.equal(
       matches[0].evidenceHash,
       evidenceHashForGtin(
-        product({ gtin: '9412345678901' }),
-        product({ gtin: '9412345678901' }),
+        product({ gtin: '9412345678904' }),
+        product({ gtin: '9412345678904' }),
       ),
       'normalized-equal GTINs must produce one stable evidence hash',
     );
@@ -66,8 +66,8 @@ describe('findGtinMatches', () => {
 
   it('does not match different GTINs', () => {
     const products = [
-      product({ id: 'paknsave:1', gtin: '9412345678901', retailer_id: 'paknsave' }),
-      product({ id: 'newworld:1', gtin: '9412345678902', retailer_id: 'newworld' }),
+      product({ id: 'paknsave:1', gtin: '9412345678904', retailer_id: 'paknsave' }),
+      product({ id: 'newworld:1', gtin: '9493989579321', retailer_id: 'newworld' }),
     ];
     assert.equal(findGtinMatches(products).length, 0);
   });
@@ -81,10 +81,26 @@ describe('findGtinMatches', () => {
     assert.equal(findGtinMatches(products).length, 3);
   });
 
-  it('distinguishes GTINs with leading zeros', () => {
+  it('distinguishes distinct GTINs that both carry leading zeros', () => {
     const products = [
-      product({ id: 'a:1', gtin: '0012345678901', retailer_id: 'paknsave' }),
-      product({ id: 'b:2', gtin: '0123456789010', retailer_id: 'newworld' }),
+      product({ id: 'a:1', gtin: '0012345678905', retailer_id: 'paknsave' }),
+      product({ id: 'b:2', gtin: '0123456789012', retailer_id: 'newworld' }),
+    ];
+    assert.equal(findGtinMatches(products).length, 0);
+  });
+
+  it('pairs padded and unpadded variants of the same GTIN', () => {
+    const products = [
+      product({ id: 'a:1', gtin: '123456789012', retailer_id: 'paknsave' }),
+      product({ id: 'b:2', gtin: '0123456789012', retailer_id: 'newworld' }),
+    ];
+    assert.equal(findGtinMatches(products).length, 1);
+  });
+
+  it('rejects GTINs with a bad mod-10 check digit instead of confirming them', () => {
+    const products = [
+      product({ id: 'paknsave:1', gtin: '4006381333930', retailer_id: 'paknsave' }),
+      product({ id: 'newworld:1', gtin: '4006381333930', retailer_id: 'newworld' }),
     ];
     assert.equal(findGtinMatches(products).length, 0);
   });
@@ -107,8 +123,8 @@ describe('findGtinMatches', () => {
 
   it('matches same GTIN across same retailer (same GTIN different IDs)', () => {
     const products = [
-      product({ id: 'paknsave:1', gtin: '9410000000000', retailer_id: 'paknsave' }),
-      product({ id: 'paknsave:2', gtin: '9410000000000', retailer_id: 'paknsave' }),
+      product({ id: 'paknsave:1', gtin: '9412345678904', retailer_id: 'paknsave' }),
+      product({ id: 'paknsave:2', gtin: '9412345678904', retailer_id: 'paknsave' }),
     ];
     assert.equal(findGtinMatches(products).length, 1);
   });
@@ -256,7 +272,7 @@ describe('findFuzzyCandidates', () => {
       name: 'Anchor Milk',
       brand: 'Anchor',
       size: '1L',
-      gtin: '9412345678901',
+      gtin: '9412345678904',
       source_id: 'p-42',
       retailer_id: 'paknsave',
     });
@@ -265,7 +281,7 @@ describe('findFuzzyCandidates', () => {
       name: 'Anchor Milk',
       brand: 'Anchor',
       size: '1 litre',
-      gtin: '9493989579324',
+      gtin: '9493989579321',
       source_id: 'nw-77',
       retailer_id: 'newworld',
     });

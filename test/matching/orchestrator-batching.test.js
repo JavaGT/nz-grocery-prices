@@ -43,8 +43,8 @@ describe('MatchingOrchestrator persistence seams', () => {
   it('falls back to direct writes when the app db has no runInTransaction', () => {
     const db = makeInMemoryDb();
     const products = [
-      product({ id: 'a:1', gtin: '12345678', retailer_id: 'paknsave' }),
-      product({ id: 'b:2', gtin: '12345678', retailer_id: 'newworld' }),
+      product({ id: 'a:1', gtin: '73513537', retailer_id: 'paknsave' }),
+      product({ id: 'b:2', gtin: '73513537', retailer_id: 'newworld' }),
     ];
     const result = new MatchingOrchestrator(db, products).runAutoMatches();
     assert.equal(result.inserted, 1);
@@ -55,10 +55,10 @@ describe('MatchingOrchestrator persistence seams', () => {
   it('keeps counting later pairs when one pair write fails inside a transaction', () => {
     const db = makeInMemoryDb();
     const products = [
-      product({ id: 'a:1', gtin: '12345678', retailer_id: 'paknsave' }),
-      product({ id: 'b:2', gtin: '12345678', retailer_id: 'newworld' }),
-      product({ id: 'c:3', gtin: '87654321', retailer_id: 'paknsave' }),
-      product({ id: 'd:4', gtin: '87654321', retailer_id: 'newworld' }),
+      product({ id: 'a:1', gtin: '73513537', retailer_id: 'paknsave' }),
+      product({ id: 'b:2', gtin: '73513537', retailer_id: 'newworld' }),
+      product({ id: 'c:3', gtin: '87654325', retailer_id: 'paknsave' }),
+      product({ id: 'd:4', gtin: '87654325', retailer_id: 'newworld' }),
     ];
     const orchestrator = new MatchingOrchestrator(db, products);
     // first pair write is injected to fail, proving the loop continues

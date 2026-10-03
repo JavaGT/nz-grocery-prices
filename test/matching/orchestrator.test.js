@@ -32,8 +32,8 @@ describe('MatchingOrchestrator', () => {
     const { appDb, dir } = setup();
     try {
       const products = [
-        product({ id: 'paknsave:1', gtin: '9412345678901', retailer_id: 'paknsave' }),
-        product({ id: 'newworld:1', gtin: '9412345678901', retailer_id: 'newworld' }),
+        product({ id: 'paknsave:1', gtin: '9412345678904', retailer_id: 'paknsave' }),
+        product({ id: 'newworld:1', gtin: '9412345678904', retailer_id: 'newworld' }),
       ];
       const orch = new MatchingOrchestrator(appDb, products);
       const result = orch.runAutoMatches();
@@ -80,11 +80,11 @@ describe('MatchingOrchestrator', () => {
       // every run where both finders fired.
       const products = [
         product({
-          id: 'paknsave:1', gtin: '9412345678901', source_id: 'FS123',
+          id: 'paknsave:1', gtin: '9412345678904', source_id: 'FS123',
           retailer_id: 'paknsave',
         }),
         product({
-          id: 'newworld:1', gtin: '9412345678901', source_id: 'FS123',
+          id: 'newworld:1', gtin: '9412345678904', source_id: 'FS123',
           retailer_id: 'newworld',
         }),
       ];
@@ -132,8 +132,8 @@ describe('MatchingOrchestrator', () => {
     const { appDb, dir } = setup();
     try {
       const products = [
-        product({ id: 'paknsave:1', gtin: '9412345678901', retailer_id: 'paknsave' }),
-        product({ id: 'newworld:1', gtin: '9412345678901', retailer_id: 'newworld' }),
+        product({ id: 'paknsave:1', gtin: '9412345678904', retailer_id: 'paknsave' }),
+        product({ id: 'newworld:1', gtin: '9412345678904', retailer_id: 'newworld' }),
       ];
       const orch = new MatchingOrchestrator(appDb, products);
       const r1 = orch.runAutoMatches();
@@ -157,11 +157,11 @@ describe('MatchingOrchestrator', () => {
       // review_state candidate — observed 6 times at merged scale.
       const products = [
         product({
-          id: 'paknsave:1', gtin: '9412345678901',
+          id: 'paknsave:1', gtin: '9412345678904',
           name: 'Fresh Whole Milk', brand: 'Anchor', retailer_id: 'paknsave',
         }),
         product({
-          id: 'newworld:1', gtin: '9412345678901',
+          id: 'newworld:1', gtin: '9412345678904',
           name: 'Fresh Whole Milk', brand: 'Anchor', retailer_id: 'newworld',
         }),
       ];
@@ -184,16 +184,16 @@ describe('MatchingOrchestrator', () => {
     const { appDb, dir } = setup();
     try {
       const before = [
-        product({ id: 'paknsave:1', gtin: '9412345678901', retailer_id: 'paknsave' }),
-        product({ id: 'newworld:1', gtin: '9412345678901', retailer_id: 'newworld' }),
+        product({ id: 'paknsave:1', gtin: '9412345678904', retailer_id: 'paknsave' }),
+        product({ id: 'newworld:1', gtin: '9412345678904', retailer_id: 'newworld' }),
       ];
       new MatchingOrchestrator(appDb, before).runAutoMatches();
 
       // A GTIN correction changes the auto evidence hash — the confirmed
       // row should refresh (still confirmed, still auto_gtin).
       const after = [
-        product({ id: 'paknsave:1', gtin: '9488888888888', retailer_id: 'paknsave' }),
-        product({ id: 'newworld:1', gtin: '9488888888888', retailer_id: 'newworld' }),
+        product({ id: 'paknsave:1', gtin: '9488888888889', retailer_id: 'paknsave' }),
+        product({ id: 'newworld:1', gtin: '9488888888889', retailer_id: 'newworld' }),
       ];
       const r2 = new MatchingOrchestrator(appDb, after).runAutoMatches();
 
@@ -213,8 +213,8 @@ describe('MatchingOrchestrator', () => {
     const { appDb, dir } = setup();
     try {
       const products = [
-        product({ id: 'paknsave:1', gtin: '9412345678901', retailer_id: 'paknsave' }),
-        product({ id: 'newworld:1', gtin: '9412345678901', retailer_id: 'newworld' }),
+        product({ id: 'paknsave:1', gtin: '9412345678904', retailer_id: 'paknsave' }),
+        product({ id: 'newworld:1', gtin: '9412345678904', retailer_id: 'newworld' }),
       ];
 
       appDb.createMatchPair({
@@ -370,8 +370,8 @@ describe('MatchingOrchestrator', () => {
     const { appDb, dir } = setup();
     try {
       const products = [
-        product({ id: 'paknsave:1', gtin: '9412345678901', retailer_id: 'paknsave' }),
-        product({ id: 'newworld:1', gtin: '9412345678901', retailer_id: 'newworld' }),
+        product({ id: 'paknsave:1', gtin: '9412345678904', retailer_id: 'paknsave' }),
+        product({ id: 'newworld:1', gtin: '9412345678904', retailer_id: 'newworld' }),
         product({ id: 'freshchoice:1', name: 'Fresh Milk', brand: 'Anchor', retailer_id: 'freshchoice' }),
         product({ id: 'woolworths:1', name: 'Fresh Milk', brand: 'Anchor', retailer_id: 'woolworths' }),
       ];

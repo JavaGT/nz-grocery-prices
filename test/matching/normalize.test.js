@@ -9,16 +9,20 @@ import {
 } from '../../src/matching/normalize.js';
 
 describe('normalizeGTIN', () => {
-  it('normalizes a standard 13-digit GTIN', () => {
-    assert.equal(normalizeGTIN(' 9412345678901 '), '9412345678901');
+  it('normalizes a standard 13-digit GTIN to canonical 14-digit form', () => {
+    assert.equal(normalizeGTIN(' 9412345678904 '), '09412345678904');
   });
 
-  it('normalizes a 12-digit UPC', () => {
-    assert.equal(normalizeGTIN('123456789012'), '123456789012');
+  it('normalizes a 12-digit UPC to canonical 14-digit form', () => {
+    assert.equal(normalizeGTIN('123456789012'), '00123456789012');
   });
 
-  it('preserves leading zeros', () => {
+  it('accepts the canonical 14-digit form unchanged', () => {
     assert.equal(normalizeGTIN('00123456789012'), '00123456789012');
+  });
+
+  it('groups padded and unpadded forms of the same GTIN', () => {
+    assert.equal(normalizeGTIN('0123456789012'), normalizeGTIN('123456789012'));
   });
 
   it('rejects null/undefined', () => {
@@ -42,17 +46,24 @@ describe('normalizeGTIN', () => {
     assert.equal(normalizeGTIN('123456789012345'), null);
   });
 
-  it('accepts 8-digit GTIN', () => {
-    assert.equal(normalizeGTIN('12345678'), '12345678');
+  it('accepts a valid 8-digit EAN in canonical form', () => {
+    assert.equal(normalizeGTIN('73513537'), '00000073513537');
   });
 
-  it('rejects GTIN with internal spaces', () => {
-    assert.equal(normalizeGTIN('941 2345 6789 01'), '9412345678901');
+  it('rejects a bad GS1 mod-10 check digit (13-digit)', () => {
+    assert.equal(normalizeGTIN('4006381333930'), null);
   });
 
-  it('strips internal spaces for valid digit check', () => {
-    const result = normalizeGTIN(' 94 123 456 7890 1 ');
-    assert.equal(result, '9412345678901');
+  it('rejects a bad GS1 mod-10 check digit (12-digit)', () => {
+    assert.equal(normalizeGTIN('123456789013'), null);
+  });
+
+  it('rejects spaced digits with a bad check digit', () => {
+    assert.equal(normalizeGTIN('941 2345 6789 01'), null);
+  });
+
+  it('normalizes spaced digits to canonical form', () => {
+    assert.equal(normalizeGTIN(' 94 123 456 7890 4 '), '09412345678904');
   });
 });
 

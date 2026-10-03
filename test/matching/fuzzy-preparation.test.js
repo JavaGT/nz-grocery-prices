@@ -7,6 +7,7 @@ import {
   evidenceHashForFuzzy,
 } from '../../src/matching/matcher.js';
 import { tokenizeName } from '../../src/matching/normalize.js';
+import { computeFuzzyScore, BRAND_MATCH_BONUS } from '../../src/matching/fuzz.js';
 
 function product(overrides = {}) {
   return {
@@ -71,5 +72,20 @@ describe('lazy fuzzy preparation equivalence', () => {
     const prepared = prepareProductForFuzzy(p);
     assert.equal(p._tokens, undefined);
     assert.deepEqual(prepared._tokens, tokenizeName('Anchor Milk'));
+  });
+
+  it('computeFuzzyScore consumes the precomputed _normalizedBrand', () => {
+    // Raw brand strings disagree; only the precomputed brands agree. If pair
+    // scoring re-derived the brand it would re-run normalizeBrand and the
+    // bonus would be lost — the exact dead-precomputation drift of #210.
+    const a = { _tokens: ['milk'], _normalizedBrand: 'anchor', brand: 'Raw A' };
+    const b = { _tokens: ['milk'], _normalizedBrand: 'anchor', brand: 'anchor' };
+    const { score, breakdown } = computeFuzzyScore(a, b);
+    assert.equal(breakdown.brandMatch, BRAND_MATCH_BONUS);
+    const direct = computeFuzzyScore(
+      { _tokens: ['milk'], brand: 'anchor' },
+      { _tokens: ['milk'], brand: 'anchor' },
+    );
+    assert.equal(score, direct.score, 'precomputed path scores identically to re-derivation');
   });
 });

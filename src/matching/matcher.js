@@ -37,9 +37,11 @@ function hashPairEvidence(productA, productB, extractors) {
 export function evidenceHashForGtin(productA, productB) {
   // Hash the normalized GTINs — the identity findGtinMatches grouped the
   // pair by — so raw strings differing only by whitespace yield one stable
-  // hash instead of churning the pair on every orchestrator run.
+  // hash instead of churning the pair on every orchestrator run. The ?? ''
+  // only covers impossible-in-practice unnormalized input; hash.update
+  // needs a string.
   return hashPairEvidence(productA, productB, [
-    (product) => normalizeGTIN(product.gtin) ?? String(product.gtin ?? ''),
+    (product) => normalizeGTIN(product.gtin) ?? '',
   ]);
 }
 

@@ -37,8 +37,11 @@ export function computeFuzzyScore(productA, productB, options = {}) {
   const breakdown = { tokenSimilarity: tokenScore, brandMatch: 0, quantityMatch: 0 };
   let total = tokenScore;
 
-  if (productA.brand && productB.brand &&
-      normalizeBrand(productA.brand) === normalizeBrand(productB.brand)) {
+  // Consume the precomputed brand when pair scoring receives prepared
+  // products (#210) — re-deriving it here is what made the field dead.
+  const brandA = productA._normalizedBrand ?? normalizeBrand(productA.brand);
+  const brandB = productB._normalizedBrand ?? normalizeBrand(productB.brand);
+  if (productA.brand && productB.brand && brandA === brandB) {
     breakdown.brandMatch = BRAND_MATCH_BONUS;
     total += BRAND_MATCH_BONUS;
   }

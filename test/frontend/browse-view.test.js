@@ -151,6 +151,31 @@ describe('browse view (review fixes: timer lifecycle)', () => {
     assert.equal(calls.at(-1).query, 'milk', 'latest query wins');
   });
 
+  it('a blocked Show-more click during an in-flight append cannot corrupt the grid (7d2e008 review)', async () => {
+    const calls = [];
+    const c = document.createElement('div');
+    renderBrowse(c, {
+      products: (params) => {
+        calls.push(params.offset);
+        // Keep the first append in flight long enough for a second
+        // Show-more click to arrive against state.loading.
+        return calls.length === 2
+          ? new Promise(res => setTimeout(() => res(listingPage(100, params.offset)), 300))
+          : Promise.resolve(listingPage(100, params.offset));
+      },
+    }, {});
+    await flush();
+    findByText(c, 'Show more').dispatch('click'); // append in flight
+    findByText(c, 'Show more').dispatch('click'); // blocked mid-flight
+    await sleep(600);
+    // The blocked append must be dropped, not re-driven as a fresh
+    // non-append page at the advanced offset (which collapsed the grid to
+    // page 2 and re-appended duplicates on the next click).
+    assert.deepEqual(calls, [0, 42], 'no third fetch fired');
+    assert.ok(findByText(c, 'Product 0'), 'page 1 rows survive');
+    assert.ok(findByText(c, 'Product 83'), 'both pages rendered');
+  });
+
   it('submitting does not double-fetch when a debounce is pending', async () => {
     const calls = [];
     const c = document.createElement('div');

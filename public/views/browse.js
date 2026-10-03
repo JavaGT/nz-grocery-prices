@@ -119,11 +119,15 @@ export function renderBrowse(container, api, params) {
 
   async function load(append = false) {
     if (state.loading) {
-      // A load arrived while one was in flight (typed query, filter change).
-      // Record it so the in-flight load re-runs with the latest state when
-      // it settles — dropping the call would show a label for a query the
-      // grid never applied.
-      state.dirty = true;
+      // A non-append load arrived while one was in flight (typed query,
+      // filter change): record it so the in-flight load re-runs with the
+      // latest state when it settles — dropping the call would show a
+      // label for a query the grid never applied. A blocked APPEND is just
+      // an early extra click: the settling load already renders fresh rows
+      // and the footer stays clickable, and re-driving it as a non-append
+      // load at the advanced offset would collapse the grid to one page
+      // (7d2e008 review).
+      if (!append) state.dirty = true;
       return;
     }
     state.loading = true;
@@ -220,12 +224,5 @@ export function renderBrowse(container, api, params) {
     cleanup() {
       clearTimeout(debounceTimer);
     },
-    updateParams(newParams) {
-      state.query = newParams.q || '';
-      state.retailer = newParams.retailer || '';
-      state.category = newParams.category || '';
-      state.offset = 0;
-      load();
-    }
   };
 }

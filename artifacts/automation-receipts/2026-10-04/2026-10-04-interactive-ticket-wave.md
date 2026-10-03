@@ -89,3 +89,61 @@ woolworths normal. Nothing new filed — all mechanisms already tracked.
   (foreign WIP files — coordinate with that session), #219 (evaluate-framed)
 
 {"schema_version":1,"run_id":"2026-10-04-interactive","attempt":1,"status":"success","failure_class":null,"started_at":"2026-10-04","finished_at":"2026-10-04","next_action":"(1) Owner decision on the deepseek review seat (down again today): substitute or keep deferring the 4 hostile reviews for #208/#210/#212 + carried second rounds. (2) Coordinate #216/#217 and the estar/jsonld gtinFromDigits adoption with the retailers WIP session (its #60 test currently fails on its own uncommitted code — missing retailerProductId). (3) Next fix pool: #201 watchlist wire-shape, #211 batch-transaction error semantics, #215 zero-valid string contract, #192/#193 scripts arg parsing.","evidence":[{"path":"artifacts/automation-receipts/2026-10-04/2026-10-04-interactive-ticket-wave.md","kind":"artifact"},{"path":"https://github.com/JavaGT/nz-grocery-prices/issues/209","kind":"ticket"},{"path":"https://github.com/JavaGT/nz-grocery-prices/issues/218","kind":"ticket"},{"path":"https://github.com/JavaGT/nz-grocery-prices/issues/220","kind":"ticket"},{"path":"https://github.com/JavaGT/nz-grocery-prices/issues/221","kind":"ticket"},{"path":"https://github.com/JavaGT/nz-grocery-prices/issues/222","kind":"ticket"},{"path":"https://github.com/JavaGT/nz-grocery-prices/issues/223","kind":"ticket"},{"path":"https://github.com/JavaGT/nz-grocery-prices/issues/224","kind":"ticket"}]}
+
+---
+
+# Addendum — deferred-review reconciliation (owner-authorized substitute seats)
+
+Owner authorized substitute review seats ("space bunny or glm 5.3 flash").
+Space Bunny probed: opencode-zen seat unavailable; **opencode-go/space-bunny-free
+live** (probe ok). All 4 deferred reviews dispatched and completed 2026-10-04.
+
+## Verdicts (all four complete)
+
+1. **Matching pair a4e0981 (#208) + 384471a (#210)** — Space Bunny,
+   opencode-go/space-bunny-free, session ses_efc07615fffeHraphXJDlkk57n, cost 0,
+   outcome succeeded (verified via `opencode session export`). Both **MINOR /
+   approve**: mod-10 proven correct across a 2.1M-case differential against an
+   independently written reference; every fixture claim verified; orchestrator
+   byte-identical; _normalizedBrand genuinely consumed, red-to-green
+   reproduced, scores unchanged. **#208/#210 CLOSED.** Review report:
+   artifacts/reviews/2026-10-04-spacebunny-hostile-review-a4e0981-384471a.json
+   (JSONL event stream; identity fields + text extracted from it).
+   Follow-ups filed: **#225** (length gate admits 9/10/11-digit non-GS1
+   barcodes — 424 live products measured at auto-confirm risk), **#226**
+   (matching test hygiene), **#227** (evidence-hash churn / ?? '' collision /
+   MATCHING_ALGORITHM_VERSION policy).
+2. **#212 c604072** — GLM 5.3 Flash (ZCode-native child; identity by dispatch
+   construction, no external export — UNCONFIRMED-by-export). **MINOR /
+   approve**: all criteria empirically verified (EADDRNOTAVAIL,
+   invalid-port sync-throw, non-numeric port probes; entry test teeth proven
+   by reproducing the pre-fix failure shape). Nit fixed: **26501c8** entry
+   test waits on 'close' not 'exit'. Noted, no code: stop() cannot currently
+   reject (shutdown exit-1 branch defensive); default bind now genuinely
+   loopback-only. **#212 CLOSED.**
+3. **d23e3a2 second round (#207 fix)** — GLM 5.3 Flash. **MINOR**: fix
+   correct, tested with teeth, verified end-to-end from a hand-written jsonl
+   poison origin; the "#180 last copy" sweep is NOT complete (productHistory
+   raw parse, comparative uncoerced, insertSnapshot ingest crash reproduced
+   in /tmp). #207 was already closed on 10-02 — findings filed as **#228**.
+4. **7d2e008 second round (#199/#200 fix)** — GLM 5.3 Flash. **MINOR with one
+   reproduced REGRESSION**: blocked Show-more during an in-flight append
+   re-drove as a non-append load at the advanced offset, collapsing the grid
+   and duplicating rows. **Fixed in c29a596** (blocked appends dropped;
+   red test first: calls [0,42] + Product 0/83 assertions; dead updateParams
+   deleted). Remaining findings filed as **#229** (disposed-flag evaluate +
+   URL-on-error cosmetic).
+
+## Addendum verification
+
+- `npm run check` clean; frontend glob 88/88; full `npm test` **1238 pass /
+  1 fail** (the same proven-foreign jsonld-superliquor #60 test).
+- New commits this addendum: 26501c8 (test hardening), c29a596 (browse
+  regression fix + dead-code deletion).
+
+## Addendum tickets
+
+- Closed: #208, #210, #212 (all verdict-annotated)
+- Created: #225, #226, #227 (matching review follow-ups), #228 (sqlite poison
+  gaps), #229 (browse disposed flag)
+- Campaign total: **10 tickets closed, 5 follow-ups filed, 9 commits on main**

@@ -147,3 +147,31 @@ live** (probe ok). All 4 deferred reviews dispatched and completed 2026-10-04.
 - Created: #225, #226, #227 (matching review follow-ups), #228 (sqlite poison
   gaps), #229 (browse disposed flag)
 - Campaign total: **10 tickets closed, 5 follow-ups filed, 9 commits on main**
+
+---
+
+# Addendum 2 — the remaining fail fixed (owner: "fix the remaining fail")
+
+Owner authorized adopting the foreign WIP lane's jsonld-pdp half. Root cause
+of the one failing test (jsonld-superliquor.test.js "#60 budget"): the lane's
+new test wired mapHtml as a bare jsonLdProductSpec with NO retailerProductId/
+url — violating the family contract every real consumer (officemax,
+moore-wilsons, commonsense-organics) follows; buildObservation correctly
+dropped the identity-less spec (reproduced at HEAD + foreign files earlier
+this wave). Production code was right; the test was wrong.
+
+- **6f2ecb1** — lands the WIP jsonld-pdp.js attempt-budget walk (#60 pattern,
+  equivalent to the reviewed mitre-10 #220 fix) + fixes the test to supply
+  URL-derived identity and pin the observation through parseObservation.
+- No fresh model review: the landed budget change is the identical pattern
+  independently reviewed and APPROVED on #220 this same wave; behavior is
+  pinned by the now-green test. Local gates mandatory and passed.
+- Full suite: **1239 pass / 0 fail — first fully green run since the WIP lane
+  went dirty (2026-09-17).**
+- Still uncommitted (their session's, tests green): retailers/_lib/
+  {estar-category,magento-graphql}.js + their two test files. verification.md
+  foreign-WIP caution intentionally left in place while those remain dirty;
+  the wave that lands them should trim it.
+- Now unblocked for the next wave in a landed file: #217 (drop the
+  product?.sku → GTIN promotion, jsonld-pdp.js:69) and the jsonld-pdp half of
+  the #218 helper adoption note.

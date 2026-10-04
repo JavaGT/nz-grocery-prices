@@ -582,7 +582,7 @@ Every price display MUST include:
 - Retailer logo/badge (brand color)
 - Store name
 - Price context label (e.g. "Royal Oak store price", "Glenfield pickup price")
-- Price kind badge: "Shelf price", "Special", "Member price"
+- Price kind badge: "Regular", "Special", "Member price"
 
 ---
 

@@ -1,15 +1,16 @@
 import { el, clear } from '../utils/dom.js';
 import { createProductCard, createSkeletonCard, createEmptyState, createErrorState, signalLabel } from '../components/card.js';
+import { createLedgerTable } from '../components/ledger-table.js';
 import { openDetailDialog } from '../components/detail-dialog.js';
+import { orderLedgerRows, productToLedgerRow } from './ledger.js';
 
-// The API listing row now carries the three figures the contract defines
-// (#160): the pay price (`cents.current`, chosen by the server's canonical
-// selectEffectivePrice), the retailer's typed claim, and the record verdict.
-// Card props read the same flat shape the deals grid uses. `claim` is always
-// present (null when the retailer stated no promotion) so the card's
-// claim-aware branch renders an em-dash instead of inventing a was-price.
-// `suspect` is the server's implausible-discount flag (#179): the same offer
-// must carry the audit badge here that it carries on the deals grid.
+// The API listing row carries the three figures the contract defines (#160):
+// the pay price (`cents.current`), the retailer's typed claim, and the record
+// verdict, plus observations and comparative. The Ledger row model reads all
+// of them. Market cards keep the image arrangement of the same records;
+// `claim` is always present (null when the retailer stated no promotion) so
+// the card's claim-aware branch renders an em-dash instead of inventing a
+// was-price. `suspect` is the server's implausible-discount flag (#179).
 export function productToCard(product) {
   return {
     productId: product.id,
@@ -37,6 +38,10 @@ export function renderBrowse(container, api, params) {
     query: params?.q || '',
     retailer: params?.retailer || '',
     category: params?.category || '',
+    // Ledger is the face. Market is the same records, image cards. Only the
+    // non-default is written into the hash (`arrange=market`, `sort=unit`).
+    arrange: params?.arrange === 'market' ? 'market' : 'ledger',
+    sort: params?.sort === 'unit' ? 'unit' : 'server',
     limit: 42,
     offset: 0,
     data: null,
@@ -48,6 +53,9 @@ export function renderBrowse(container, api, params) {
   // reference: re-creating it per render would drop the input's focus, its
   // pending debounce, and the keystrokes it holds.
   let header;
+  let nameplate;
+  let ledgerBtn;
+  let marketBtn;
   let resultsInfo;
   let gridWrap;
   let footer;
@@ -58,6 +66,8 @@ export function renderBrowse(container, api, params) {
     clear(container);
 
     header = el('div', { className: 'browse-header' });
+    nameplate = el('h1', { className: 'ledger-nameplate' }, 'Ledger');
+    header.appendChild(nameplate);
     const searchForm = el('form', { className: 'browse-search' });
     const input = el('input', {
       name: 'q', 'aria-label': 'Search products',
@@ -97,6 +107,21 @@ export function renderBrowse(container, api, params) {
     retailerSelect.appendChild(el('option', { value: '' }, 'All retailers'));
     header.appendChild(retailerSelect);
 
+    const arrange = el('div', { className: 'arrange-toggle', role: 'group', 'aria-label': 'Arrangement' });
+    ledgerBtn = el('button', {
+      type: 'button',
+      className: 'filter',
+      onClick: () => setArrange('ledger'),
+    }, 'Ledger');
+    marketBtn = el('button', {
+      type: 'button',
+      className: 'filter',
+      onClick: () => setArrange('market'),
+    }, 'Market');
+    arrange.appendChild(ledgerBtn);
+    arrange.appendChild(marketBtn);
+    header.appendChild(arrange);
+
     resultsInfo = el('div', { className: 'results-info' });
     gridWrap = el('div', { className: 'browse-results' });
     footer = el('div', { className: 'browse-footer' });
@@ -111,6 +136,8 @@ export function renderBrowse(container, api, params) {
     if (state.query) q.set('q', state.query);
     if (state.retailer) q.set('retailer', state.retailer);
     if (state.category) q.set('category', state.category);
+    if (state.arrange === 'market') q.set('arrange', 'market');
+    if (state.sort === 'unit') q.set('sort', 'unit');
     const hash = `browse${q.toString() ? '?' + q.toString() : ''}`;
     if (location.hash !== '#' + hash) {
       history.replaceState(null, '', '#' + hash);
@@ -162,6 +189,9 @@ export function renderBrowse(container, api, params) {
         // The container is replaced by the error state; drop the chrome
         // refs so the next render rebuilds them.
         header = null;
+        nameplate = null;
+        ledgerBtn = null;
+        marketBtn = null;
         resultsInfo = null;
         gridWrap = null;
         footer = null;
@@ -173,12 +203,29 @@ export function renderBrowse(container, api, params) {
     }
   }
 
-  function render(append = false) {
+  function setArrange(next) {
+    if (state.arrange === next) return;
+    state.arrange = next;
+    render(false);
+  }
+
+  function syncArrange() {
+    const ledger = state.arrange !== 'market';
+    nameplate.textContent = ledger ? 'Ledger' : 'Market';
+    ledgerBtn.classList.toggle('selected', ledger);
+    marketBtn.classList.toggle('selected', !ledger);
+    ledgerBtn.setAttribute('aria-pressed', ledger ? 'true' : 'false');
+    marketBtn.setAttribute('aria-pressed', ledger ? 'false' : 'true');
+  }
+
+  function render() {
     ensureChrome();
+    syncArrange();
 
     if (state.data) {
       const total = state.data.total || 0;
       const loaded = state.data.products?.length || 0;
+      const products = state.data.products || [];
       resultsInfo.innerHTML = '';
       if (state.query) {
         if (total === 0) {
@@ -190,16 +237,39 @@ export function renderBrowse(container, api, params) {
         resultsInfo.appendChild(el('span', { className: 'quiet' }, `${total} products`));
       }
 
-      if (!append) gridWrap.innerHTML = '';
-      for (const product of state.data.products || []) {
-        gridWrap.appendChild(createProductCard(productToCard(product), {
-          onClick: (d) => openDetailDialog(d, api),
-        }));
-      }
-
+      // Always rebuild. Append merges into state.data first; a table cannot
+      // grow by appending cards, and a unit-price sort has to see the whole
+      // loaded set.
+      gridWrap.innerHTML = '';
       if (total === 0 && !state.query) {
-        gridWrap.innerHTML = '';
+        gridWrap.className = 'browse-results';
         gridWrap.appendChild(createEmptyState('No products yet', 'Products will appear once prices are collected.'));
+      } else if (products.length > 0) {
+        const rows = orderLedgerRows(products.map(productToLedgerRow), state.sort);
+        const byId = new Map(products.map(p => [p.id, p]));
+        if (state.arrange === 'market') {
+          gridWrap.className = 'browse-results';
+          for (const row of rows) {
+            const product = byId.get(row.productId);
+            if (!product) continue;
+            gridWrap.appendChild(createProductCard(productToCard(product), {
+              onClick: (d) => openDetailDialog(d, api),
+            }));
+          }
+        } else {
+          gridWrap.className = 'ledger-wrap';
+          gridWrap.appendChild(createLedgerTable(rows, {
+            sort: state.sort,
+            onOpen: (row) => {
+              const product = byId.get(row.productId);
+              if (product) openDetailDialog(productToCard(product), api);
+            },
+            onSort: (next) => {
+              state.sort = next;
+              render();
+            },
+          }));
+        }
       }
 
       footer.innerHTML = '';

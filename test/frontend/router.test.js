@@ -61,13 +61,13 @@ describe('router nav semantics (#27)', () => {
     // Sidebar and bottom nav are separate <nav> landmarks; each announces
     // exactly one current page.
     assert.equal(countAriaCurrent(), 2);
-    assert.equal(navLinks()[0].attrs['aria-current'], 'page', 'deals is current');
+    assert.equal(navLinks()[1].attrs['aria-current'], 'page', 'deals is current');
 
     location.hash = '#watchlist';
     fireWindow('hashchange');
     assert.equal(countAriaCurrent(), 2, 'still exactly one per nav');
     assert.equal(navLinks()[2].attrs['aria-current'], 'page', 'watchlist became current');
-    assert.equal(navLinks()[0].attrs['aria-current'], undefined, 'deals is no longer current');
+    assert.equal(navLinks()[1].attrs['aria-current'], undefined, 'deals is no longer current');
   });
 
   it('an unknown hash leaves nothing marked current and renders not-found (#29)', () => {
@@ -77,5 +77,20 @@ describe('router nav semantics (#27)', () => {
     assert.equal(countAriaCurrent(), 0, 'no nav item matches an unknown view');
     const main = findById(document.body, 'main-content');
     assert.ok(findByText(main, 'Page not found'));
+  });
+
+  it('an empty hash opens the Ledger listing; #deals still deep-links', () => {
+    boot('');
+    assert.equal(navLinks()[0].dataset.view, 'browse');
+    assert.equal(navLinks()[0].attrs['aria-current'], 'page');
+    // Nav labels are set via innerHTML. The fake DOM keeps that string and
+    // does not parse it into text nodes.
+    assert.match(navLinks()[0].innerHTML, /Ledger/);
+    assert.equal(navLinks()[1].attrs['aria-current'], undefined, 'deals is not the default');
+
+    location.hash = '#deals';
+    fireWindow('hashchange');
+    assert.equal(navLinks()[1].dataset.view, 'deals');
+    assert.equal(navLinks()[1].attrs['aria-current'], 'page');
   });
 });

@@ -37,6 +37,12 @@ function findTag(root, tag) {
   return hit;
 }
 
+function findClass(root, cls) {
+  let hit = null;
+  walk(root, n => { if (!hit && n.classList?.contains(cls)) hit = n; });
+  return hit;
+}
+
 describe('browse view (#199: pagination reachable)', () => {
   beforeEach(resetFakeDom);
 
@@ -192,5 +198,41 @@ describe('browse view (review fixes: timer lifecycle)', () => {
     findTag(c, 'FORM').dispatch('submit');
     await sleep(400);
     assert.equal(calls.length, 2, 'initial load + submit only');
+  });
+});
+
+describe('browse arrangement (#230: Ledger default, Market toggle)', () => {
+  beforeEach(resetFakeDom);
+
+  it('defaults to a ruled ledger table and says insufficient data out loud', async () => {
+    const c = document.createElement('div');
+    renderBrowse(c, { products: () => Promise.resolve(listingPage(1)) }, {});
+    await flush();
+    assert.ok(findTag(c, 'TABLE'), 'ledger is a table');
+    assert.ok(findByText(c, 'Insufficient data'));
+    assert.equal(findClass(c, 'product-card'), null, 'cards are the Market arrangement, not the default');
+  });
+
+  it('Market is the same records as image cards, and the choice is written to the hash', async () => {
+    const hashes = [];
+    globalThis.history.replaceState = (_state, _title, url) => { hashes.push(String(url)); };
+    const c = document.createElement('div');
+    renderBrowse(c, { products: () => Promise.resolve(listingPage(2)) }, {});
+    await flush();
+    findByText(c, 'Market').dispatch('click');
+    assert.equal(findTag(c, 'TABLE'), null);
+    assert.ok(findClass(c, 'product-card'));
+    assert.ok(hashes.some(h => h.includes('arrange=market')), 'Market persists in the browse hash');
+    findByText(c, 'Ledger').dispatch('click');
+    assert.ok(findTag(c, 'TABLE'));
+    assert.equal(String(hashes.at(-1)).includes('arrange=market'), false);
+  });
+
+  it('opens Market when the hash already asks for it', async () => {
+    const c = document.createElement('div');
+    renderBrowse(c, { products: () => Promise.resolve(listingPage(1)) }, { arrange: 'market' });
+    await flush();
+    assert.equal(findTag(c, 'TABLE'), null);
+    assert.ok(findClass(c, 'product-card'));
   });
 });

@@ -30,7 +30,7 @@ export function openDetailDialog(offer, api) {
   meta.appendChild(brandLabel);
   meta.appendChild(el('span', { className: 'dialog-store' }, offer.storeName || ''));
   if (offer.priceKind) {
-    const kindLabels = { regular: 'Shelf price', promo: 'Special', member: 'Member price' };
+    const kindLabels = { regular: 'Regular', promo: 'Special', member: 'Member price' };
     meta.appendChild(el('span', { className: 'pc-kind' }, kindLabels[offer.priceKind] || offer.priceKind));
   }
   panel.appendChild(meta);

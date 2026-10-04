@@ -10,8 +10,8 @@ import { renderNotFound } from './views/notfound.js';
 let currentCleanup = null;
 
 const NAV_ITEMS = [
+  { id: 'browse', label: 'Ledger', icon: '\u2261' },
   { id: 'deals', label: 'Deals', icon: '\u2605' },
-  { id: 'browse', label: 'Browse', icon: '\u2315' },
   { id: 'watchlist', label: 'Watch', icon: '\u25C9' },
   { id: 'saved', label: 'Saved', icon: '\u2606' },
   { id: 'settings', label: 'Settings', icon: '\u2699' },
@@ -59,7 +59,9 @@ function init() {
 }
 
 function route(main) {
-  const hash = location.hash.slice(1) || 'deals';
+  // The Ledger (browse) is the face. An empty hash opens it. #deals and
+  // #browse?… stay deep-linkable; arrangement lives in the browse query.
+  const hash = location.hash.slice(1) || 'browse';
   const [viewName, hashRest] = hash.split('?');
   const params = Object.fromEntries(new URLSearchParams(hashRest || ''));
 

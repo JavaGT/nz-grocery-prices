@@ -33,7 +33,6 @@ export function createProductCard(offer, opts = {}) {
   const dropPct = formatDropPercent(offer.currentCents, offer.regularCents);
   const freshness = freshnessLevel(offer.observedAt);
 
-  const freshnessColors = { fresh: '#075f3b', stale: '#d68a00', old: '#c0392b', none: '#999' };
   const freshnessLabels = { fresh: 'Fresh', stale: '7-14d old', old: '>14d old', none: 'Unknown' };
 
   const card = el('article', { className: 'product-card', role: 'button', tabindex: '0' });
@@ -71,8 +70,7 @@ export function createProductCard(offer, opts = {}) {
 
   const storeLine = el('div', { className: 'pc-storeline' });
   const freshnessDot = el('span', {
-    className: 'pc-freshness-dot',
-    style: `background:${freshnessColors[freshness]}`,
+    className: `pc-freshness-dot is-${freshness}`,
     title: freshnessLabels[freshness],
   }, '\u00a0');
   storeLine.appendChild(freshnessDot);
@@ -127,7 +125,7 @@ export function createProductCard(offer, opts = {}) {
   }
 
   if (offer.priceKind) {
-    const kindLabels = { regular: 'Shelf price', promo: 'Special', member: 'Member price' };
+    const kindLabels = { regular: 'Regular', promo: 'Special', member: 'Member price' };
     body.appendChild(el('span', { className: 'pc-kind' }, kindLabels[offer.priceKind] || offer.priceKind));
   }
 

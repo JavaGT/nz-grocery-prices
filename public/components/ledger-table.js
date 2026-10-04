@@ -1,0 +1,88 @@
+import { el } from '../utils/dom.js';
+import { formatCents } from '../utils/format.js';
+
+const EM_DASH = '\u2014';
+
+function cell(className, child, attrs = {}) {
+  return el('td', { className, ...attrs }, child);
+}
+
+function createLedgerRow(row, onOpen) {
+  const tr = el('tr', { className: row.suspect ? 'ledger-row is-flagged' : 'ledger-row' });
+
+  const name = el('button', {
+    type: 'button',
+    className: 'ledger-name',
+    onClick: () => onOpen?.(row),
+  }, row.name || EM_DASH);
+  tr.appendChild(cell('ledger-name-cell', name));
+  tr.appendChild(cell('', row.store || EM_DASH));
+  tr.appendChild(cell('ledger-figure', row.payCents == null ? EM_DASH : formatCents(row.payCents)));
+
+  const claim = el('td', { className: 'ledger-claim' });
+  claim.appendChild(document.createTextNode(row.claimLabel));
+  if (row.wasStruck) {
+    claim.appendChild(el('span', { className: 'ledger-figure ledger-was' }, ` ${row.wasPrice}`));
+  }
+  tr.appendChild(claim);
+
+  const verdictClass = ['ledger-verdict'];
+  if (row.verdict === 'insufficient_data' || row.verdict === 'no_discount') verdictClass.push('is-uncertain');
+  if (row.verdict === 'history_drop' || row.verdict === 'observed_record_low') verdictClass.push('is-verified');
+  const verdict = el('td', { className: verdictClass.join(' ') });
+  verdict.appendChild(el('span', { className: 'ledger-glyph', 'aria-hidden': 'true' }, row.verdictGlyph));
+  verdict.appendChild(document.createTextNode(` ${row.verdictLabel}`));
+  if (row.suspect) {
+    verdict.appendChild(el('span', { className: 'ledger-flag' }, ' \u26a0 Audit'));
+  }
+  tr.appendChild(verdict);
+
+  tr.appendChild(cell(`ledger-evidence is-${row.freshness || 'none'}`, row.evidence?.label || EM_DASH));
+  tr.appendChild(cell(
+    `ledger-figure ledger-unit${row.unit?.rankable ? '' : ' is-unrankable'}`,
+    row.unit?.label || EM_DASH,
+    {
+      title: row.unit?.rankable
+        ? row.unit.label
+        : (row.unit?.reason === 'garbage' ? 'Unrankable unit price' : 'No unit price'),
+    },
+  ));
+  return tr;
+}
+
+// Ruled listing. `rows` are productToLedgerRow models. Unit is the only
+// client sort: it reorders the loaded set and pins unrankable rows below.
+export function createLedgerTable(rows, { onOpen, onSort, sort } = {}) {
+  const table = el('table', { className: 'ledger', 'aria-label': 'Product ledger' });
+  const head = el('tr');
+  const columns = [
+    ['Product', false, false],
+    ['Store', false, false],
+    ['Pay', true, false],
+    ['Claim', false, false],
+    ['Verdict', false, false],
+    ['Evidence', false, false],
+    ['Unit', true, true],
+  ];
+  for (const [label, numeric, sortable] of columns) {
+    const th = el('th', { scope: 'col', className: numeric ? 'num' : '' });
+    if (sortable) {
+      const pressed = sort === 'unit';
+      th.appendChild(el('button', {
+        type: 'button',
+        className: 'ledger-sort',
+        'aria-pressed': pressed ? 'true' : 'false',
+        title: 'Sort loaded rows by unit price. Unrankable rows stay below.',
+        onClick: () => onSort?.(pressed ? 'server' : 'unit'),
+      }, pressed ? 'Unit \u2191' : 'Unit'));
+    } else {
+      th.textContent = label;
+    }
+    head.appendChild(th);
+  }
+  table.appendChild(el('thead', {}, head));
+  const body = el('tbody');
+  for (const row of rows) body.appendChild(createLedgerRow(row, onOpen));
+  table.appendChild(body);
+  return table;
+}

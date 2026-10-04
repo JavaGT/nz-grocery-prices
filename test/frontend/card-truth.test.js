@@ -74,4 +74,15 @@ describe('product card price truth (#176/#177)', () => {
     assert.equal(byClass(card, 'pc-save').length, 0);
     assert.equal(byClass(card, 'pc-baseline').length, 0);
   });
+
+  it('an offer with no claim key at all renders the em-dash contract (#251)', () => {
+    // Key-less was the legacy branch's precondition: it used to strike the
+    // plain regularCents and emit a subtraction-derived -20%. The unified
+    // contract has exactly one rendering — no typed promotion, no was-price.
+    const card = createProductCard({ ...BASE, regularCents: 500 });
+    const was = byClass(card, 'pc-was');
+    assert.equal(was.length, 1);
+    assert.equal(was[0].textContent, '\u2014');
+    assert.equal(byClass(card, 'pc-save').length, 0, 'no discount without a typed promotion');
+  });
 });

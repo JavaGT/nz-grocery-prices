@@ -1,5 +1,6 @@
 import { el, clear } from '../utils/dom.js';
 import { formatCents, formatDate, formatShortDate, retailerLabel, retailerColor as rc } from '../utils/format.js';
+import { showRowError } from './card.js';
 
 export function openDetailDialog(offer, api) {
   // Retire any dialog still in the DOM. close() (not bare remove()) so the
@@ -90,28 +91,38 @@ export function openDetailDialog(offer, api) {
     // The only UI path that creates a watch entry (#248): every surface
     // (deals, browse, watchlist) opens this dialog with `api` in hand, so
     // one button here wires the whole Watchtower tier feature.
-    const actions = el('div', { className: 'dialog-actions', style: 'display:flex;gap:8px;margin-top:16px' });
+    const actions = el('div', {
+      className: 'dialog-actions',
+      // wrap so the failure status takes its own line under the buttons
+      style: 'display:flex;flex-wrap:wrap;gap:8px;margin-top:16px',
+    });
+    // idle -> pending -> watched. The closure flag (not the disabled
+    // attribute) is the re-fire guard: it works in every DOM, including
+    // test harnesses without attribute->property reflection.
+    let watchState = 'idle';
     const watchBtn = el('button', {
       className: 'btn btn-primary',
       style: 'flex:1',
       onClick: async () => {
-        if (watchBtn.disabled) return;
+        if (watchState !== 'idle') return;
+        watchState = 'pending';
         try {
           await api.addWatch({
             targetKind: 'product',
             targetId: offer.productId,
-            label: offer.productName || undefined,
+            // The server rejects an empty label; a nameless product is
+            // labelled by its id rather than 400ing.
+            label: offer.productName || offer.productId,
           });
-          watchBtn.setAttribute('disabled', '');
+          watchState = 'watched';
+          watchBtn.disabled = true;
           watchBtn.textContent = '\u2713 In your watch list';
         } catch (err) {
+          watchState = 'idle';
           // 401 is already surfaced globally (auth:required); anything else
-          // says so inline instead of silently no-opping.
+          // says so inline — one message, replaced on repeat failures.
           if (err?.isAuthError) return;
-          actions.appendChild(el('p', {
-            role: 'status',
-            style: 'color:var(--orange);font-size:13px;margin:8px 0 0;flex-basis:100%',
-          }, 'Couldn\u2019t add \u2014 try again'));
+          showRowError(actions, 'Couldn\u2019t add \u2014 try again');
         }
       },
     }, 'Watch price');

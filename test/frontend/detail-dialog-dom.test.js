@@ -112,7 +112,7 @@ describe('detail-dialog memory (synthetic DOM)', () => {
 describe('watch action — the only UI path that creates a watch (#248)', () => {
   beforeEach(resetFakeDom);
 
-  it('adds the product via api.addWatch and confirms on the button', async () => {
+  it('adds the product via api.addWatch and cannot re-fire once confirmed', async () => {
     const calls = [];
     const api = {
       productHistory: async () => historyResponse,
@@ -130,7 +130,11 @@ describe('watch action — the only UI path that creates a watch (#248)', () => 
       label: 'Test Butter',
     }]);
     assert.equal(btn.textContent, '\u2713 In your watch list', 'button confirms the watch');
-    assert.equal(btn.getAttribute('disabled') != null, true, 'confirmed button cannot re-fire');
+    // Behavioral re-fire pin: a second click must NOT produce a second POST,
+    // in any DOM — the guard is a closure flag, not the disabled attribute.
+    btn.dispatch('click');
+    await flush();
+    assert.equal(calls.length, 1, 'confirmed watch does not re-POST');
   });
 
   it('a failed add keeps the row honest: visible failure, retry stays possible', async () => {
@@ -142,8 +146,13 @@ describe('watch action — the only UI path that creates a watch (#248)', () => 
     btn.dispatch('click');
     await flush();
     assert.equal(btn.textContent, 'Watch price', 'no false confirmation');
-    assert.equal(btn.getAttribute('disabled') != null, false);
     assert.ok(findByText(dialog, 'Couldn\u2019t add'), 'failure message visible');
+    // Repeat failures replace the message; they never stack copies.
+    btn.dispatch('click');
+    await flush();
+    const errors = [];
+    walk(dialog, n => { if (n.classList?.contains('row-error')) errors.push(n); });
+    assert.equal(errors.length, 1, 'exactly one failure message after two failures');
   });
 
   it('a 401 adds no inline message — the global sign-in flow takes over', async () => {

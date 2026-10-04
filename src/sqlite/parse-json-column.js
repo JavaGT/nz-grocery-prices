@@ -16,6 +16,11 @@
 // Non-string input passes through unchanged — callers and tests hand in
 // shaped objects. Empty string is NOT shortcut: it flows to JSON.parse and
 // fails, so failure-reporting callers see it like any other malformed value.
+//
+// Deliberately wider than either pre-image (`!value` null-check /
+// JSON.parse(anything)): only null/undefined count as absent, and non-strings
+// return uncoerced. Both differences are unreachable through SQLite TEXT
+// affinity, and every call site re-filters its result.
 export function parseJsonColumn(value, opts = {}) {
   const { coerce, onError } = opts;
   const fallback = Object.hasOwn(opts, 'fallback') ? opts.fallback : null;

@@ -1,7 +1,9 @@
 import { StatusError, CachedResponse } from '../server.js';
 import { selectEffectivePrice } from '../../analytics.js';
 
-const PRODUCT_ID_RE = /^[a-z]+:[a-zA-Z0-9_-]+$/;
+// Retailer segment is a lowercase slug (hyphens allowed: jb-hifi). The
+// id segment already allowed hyphens (foodstuffs:5010717-ea-000).
+const PRODUCT_ID_RE = /^[a-z][a-z0-9-]*:[a-zA-Z0-9_-]+$/;
 
 const RETAILER_DISPLAY = {
   paknsave: "PAK'nSAVE",

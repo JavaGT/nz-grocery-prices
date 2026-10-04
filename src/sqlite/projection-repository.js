@@ -50,13 +50,33 @@ function assertProjectionDbPath(dbPath) {
   }
 }
 
+// Named keys first, then the numeric resolution walk, then any other key.
+// Order is explicit so object insertion order never decides:
+//   primary → big → large → small → largest numeric key → remaining keys
+//   in UTF-16 code-unit order.
+// `big` precedes `large` inside that tier. Numeric-only maps (foodstuffs)
+// still take the highest resolution key; named keys are not numbers, so
+// that walk is unchanged when they are absent.
+const NAMED_IMAGE_KEYS = ['primary', 'big', 'large', 'small'];
+
 function bestImage(images) {
   if (!images) return null;
   if (typeof images === 'string') return images;
   if (Array.isArray(images)) return images.find(Boolean) || null;
-  if (typeof images === 'object') {
-    const keys = Object.keys(images).map(Number).filter(k => !Number.isNaN(k)).sort((a, b) => b - a);
-    return keys.length > 0 ? images[String(keys[0])] : null;
+  if (typeof images !== 'object') return null;
+
+  for (const key of NAMED_IMAGE_KEYS) {
+    if (images[key]) return images[key];
+  }
+
+  const numeric = Object.keys(images).map(Number).filter(k => !Number.isNaN(k)).sort((a, b) => b - a);
+  if (numeric.length > 0) return images[String(numeric[0])] || null;
+
+  const rest = Object.keys(images)
+    .filter(key => !NAMED_IMAGE_KEYS.includes(key) && Number.isNaN(Number(key)))
+    .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  for (const key of rest) {
+    if (images[key]) return images[key];
   }
   return null;
 }

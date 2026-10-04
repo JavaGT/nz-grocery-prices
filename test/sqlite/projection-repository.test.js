@@ -618,6 +618,52 @@ describe('best-image normalization', () => {
       r.close();
     } finally { rmSync(dir, { recursive: true }); }
   });
+
+  // Named-key shapes (#238). Precedence, pinned here so it cannot drift:
+  // primary → big → large → small → largest numeric key → other keys in
+  // UTF-16 code-unit order. Numeric-only maps stay on the resolution walk.
+  it('bestImage keeps named-key image shapes and applies explicit precedence', () => {
+    const { dir } = tmp();
+    const jsonlPath = join(dir, 'img-named.jsonl');
+    const dbPath = join(dir, 'img-named.db');
+    const P = 'https://example.com/primary.jpg';
+    const B = 'https://example.com/big.jpg';
+    const L = 'https://example.com/large.jpg';
+    const S = 'https://example.com/small.jpg';
+    const N = 'https://example.com/800.jpg';
+    const cases = [
+      ['r:primary', { images: { primary: P } }, P],
+      ['r:smallbig', { images: { small: S, big: B } }, B],
+      ['r:primarysmall', { images: { primary: P, small: S } }, P],
+      ['r:numeric', { images: { '100': S, '400': B, '800': N } }, N],
+      ['r:string', { images: 'https://example.com/string.jpg' }, 'https://example.com/string.jpg'],
+      ['r:array', { images: ['https://example.com/a.jpg', 'https://example.com/b.jpg'] }, 'https://example.com/a.jpg'],
+      ['r:absent', {}, null],
+      ['r:empty', { images: {} }, null],
+      // big before large, independent of insertion order (large is first).
+      ['r:biglarge', { images: { large: L, big: B } }, B],
+      ['r:largesmall', { images: { small: S, large: L } }, L],
+      // falsy higher-priority slot falls through.
+      ['r:fallthrough', { images: { primary: '', big: B } }, B],
+      // leftover names: code-unit order, not insertion order (zebra is first).
+      ['r:leftover', { images: { zebra: 'https://example.com/zebra.jpg', alpha: 'https://example.com/alpha.jpg' } }, 'https://example.com/alpha.jpg'],
+      // numeric walk still beats an unrelated named key and a lower resolution.
+      ['r:numeric-over-name', { images: { thumb: S, '100': B, '800': N } }, N],
+      // named priority beats a numeric key (small is before "any remaining").
+      ['r:small-over-numeric', { images: { small: S, '800': N } }, S],
+    ];
+    writeFileSync(jsonlPath, cases.map(([id, data]) => v2product(id, { name: id, ...data })).join('\n') + '\n');
+    try {
+      const r = new ProjectionRepository(jsonlPath, dbPath);
+      r.rebuild({ force: true });
+      r.open();
+      for (const [id, , expected] of cases) {
+        const row = r.db.prepare('SELECT image_url FROM products WHERE id = ?').get(id);
+        assert.equal(row.image_url, expected, id);
+      }
+      r.close();
+    } finally { rmSync(dir, { recursive: true }); }
+  });
 });
 
 describe('promotion and source data', () => {

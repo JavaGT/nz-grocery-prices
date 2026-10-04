@@ -335,6 +335,59 @@ describe('public API server', () => {
       }
     });
 
+    it('accepts a hyphenated retailer slug and still rejects uppercase, spaces, and empty segments (#239)', async () => {
+      const id = 'jb-hifi:40422079168713';
+      const hyphenAfterColon = 'foodstuffs:5010717-ea-000';
+      const srv = await createTestServer({
+        records: [
+          productRec(id, { data: { name: 'Headphones' } }),
+          storeRec('jb-hifi:online', { data: { name: 'JB Hi-Fi Online' } }),
+          offerRec(id, 'jb-hifi:online', { regularCents: 19900 }),
+          productRec(hyphenAfterColon, { data: { name: 'Milk' } }),
+          storeRec('foodstuffs:s1'),
+          offerRec(hyphenAfterColon, 'foodstuffs:s1', { regularCents: 450 }),
+        ],
+      });
+      try {
+        const detail = await fetchJson(`${srv.baseUrl}/api/products/${encodeURIComponent(id)}`);
+        assert.equal(detail.status, 200);
+        assert.equal(detail.body.product.id, id);
+        assert.equal(detail.body.product.name, 'Headphones');
+        assert.equal(detail.body.offers.length, 1);
+        assert.equal(detail.body.offers[0].cents.regular, 19900);
+
+        const history = await fetchJson(`${srv.baseUrl}/api/products/${encodeURIComponent(id)}/history`);
+        assert.equal(history.status, 200);
+        assert.equal(history.body.product.id, id);
+        assert.ok(Array.isArray(history.body.history));
+        assert.equal(history.body.history.length, 1);
+
+        const afterColon = await fetchJson(`${srv.baseUrl}/api/products/${encodeURIComponent(hyphenAfterColon)}`);
+        assert.equal(afterColon.status, 200, 'hyphen after the colon must still pass');
+        assert.equal(afterColon.body.product.id, hyphenAfterColon);
+
+        const rejected = [
+          'JB-hifi:40422079168713',
+          'jb-Hifi:40422079168713',
+          'jb hifi:40422079168713',
+          'jb-hifi:4042 2079',
+          ':40422079168713',
+          'jb-hifi:',
+          ':',
+        ];
+        for (const pid of rejected) {
+          const product = await fetchJson(`${srv.baseUrl}/api/products/${encodeURIComponent(pid)}`);
+          assert.equal(product.status, 400, `expected 400 for ${JSON.stringify(pid)}`);
+          assert.equal(product.body.error.code, 'INVALID_PRODUCT_ID');
+          const hist = await fetchJson(`${srv.baseUrl}/api/products/${encodeURIComponent(pid)}/history`);
+          assert.equal(hist.status, 400, `expected history 400 for ${JSON.stringify(pid)}`);
+          assert.equal(hist.body.error.code, 'INVALID_PRODUCT_ID');
+        }
+      } finally {
+        await srv.close();
+      }
+    });
+
     it('returns fuzzy candidates separately from confirmed matches', async () => {
       const srv = await createTestServer({
         records: [

@@ -111,7 +111,7 @@ export function createBasketStrip(model, actions) {
       type: 'button',
       className: 'btn btn-sm',
       onClick: () => actions.onConfirmPending(),
-    }, 'Switch'));
+    }, model.pending.item ? 'Switch & add' : 'Switch'));
     row.appendChild(el('button', {
       type: 'button',
       className: 'btn btn-outline btn-sm',

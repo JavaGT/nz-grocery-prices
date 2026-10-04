@@ -19,13 +19,16 @@ function addButton(row, onAdd) {
     attrs['aria-disabled'] = 'true';
     attrs.title = 'No pay price \u2014 cannot add to basket';
   } else {
-    attrs.title = 'Add at the shown pay price';
+    // A second add only bumps qty: the basket keeps the price first added.
+    attrs.title = 'Add another unit \u2014 the basket keeps the price first added';
     attrs.onClick = (e) => {
       e?.preventDefault?.();
       e?.stopPropagation?.();
       onAdd?.(row);
     };
   }
+  // Null pay: the word must be in the row, not only in the tooltip.
+  if (row.payCents == null) return el('button', attrs, 'No price');
   return el('button', attrs, '+ Add');
 }
 

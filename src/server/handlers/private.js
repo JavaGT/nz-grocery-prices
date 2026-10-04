@@ -1,5 +1,6 @@
 import { StatusError } from '../server.js';
 import { createHash } from 'node:crypto';
+import { createPublicHandlers } from './public.js';
 
 const VALID_TARGET_KINDS = new Set(['product', 'category', 'saved_search']);
 const SUGGESTIONS_RE = /^[a-zA-Z][a-zA-Z0-9_-]{2,29}$/;
@@ -26,6 +27,78 @@ function rateLimitCheck(ctx, appDb, policy, bucketType, clock) {
       { retryAfter }
     );
   }
+}
+
+// annotateListing is closed over inside createPublicHandlers and is not
+// exported. A watch-list read still has to run the same join — pay price,
+// typed claim, verdict — so the wire evidence is a listing row. The proxy
+// answers listProducts' page query with the watched ids (not catalogue
+// page 1) and lets every other statement, including annotateListing's
+// offer_revisions and deal_signals probes, hit the real projection.
+// Coordinator: export annotateListing(db, products) and delete this proxy.
+function isListingPageQuery(sql) {
+  return /FROM\s+products\b/i.test(sql)
+    && /\bLIMIT\b/i.test(sql)
+    && !/\bJOIN\b/i.test(sql)
+    && !/offer_revisions|deal_signals/i.test(sql);
+}
+
+async function listingEvidence(projection, productIds) {
+  if (!projection || productIds.length === 0) return new Map();
+  const ids = [...new Set(productIds)];
+  const placeholders = ids.map(() => '?').join(',');
+  // Same columns formatProduct reads. Drift here fails the listing deep-equal.
+  const page = projection.prepare(`
+    SELECT id, retailer_id, name, brand, category, image_url, size,
+           source_id, gtin, first_seen_at, updated_at
+    FROM products
+    WHERE id IN (${placeholders})
+  `);
+  const handlers = createPublicHandlers({
+    getDb: () => ({
+      prepare(sql) {
+        if (isListingPageQuery(sql)) {
+          return { all: () => page.all(...ids), get: () => undefined };
+        }
+        return projection.prepare(sql);
+      },
+    }),
+    clock: () => 0,
+    startedAt: 0,
+  });
+  const result = await handlers.listProducts({ query: {} });
+  const byId = new Map();
+  for (const product of result.products) byId.set(product.id, product);
+  return byId;
+}
+
+// Entry identity stays the watch row (id is the DELETE key). Evidence is the
+// listing product, or null when the projection has no such product. Order is
+// the caller's — getWatchList already sorts created_at DESC, one place.
+function withEvidence(entry, evidence) {
+  return {
+    id: entry.id,
+    user_id: entry.user_id,
+    target_kind: entry.target_kind,
+    target_id: entry.target_id,
+    label: entry.label,
+    created_at: entry.created_at,
+    evidence,
+  };
+}
+
+async function enrichWatchList(entries, projection) {
+  const productIds = [];
+  for (const entry of entries) {
+    if (entry.target_kind === 'product' && entry.target_id) productIds.push(entry.target_id);
+  }
+  const byId = await listingEvidence(projection, productIds);
+  return entries.map(entry => {
+    // Only product targets are joined. category / saved_search stay visible
+    // with evidence null — never a throw, never a silent drop.
+    if (entry.target_kind !== 'product') return withEvidence(entry, null);
+    return withEvidence(entry, byId.get(entry.target_id) ?? null);
+  });
 }
 
 export function createPrivateHandlers({ auth, appDb, clock }) {
@@ -106,7 +179,9 @@ export function createPrivateHandlers({ auth, appDb, clock }) {
   async function getWatchList(ctx) {
     const user = await requireUser(ctx);
     const entries = appDb.getWatchList(user.id);
-    return entries;
+    // Absent projection: the user's rows are still theirs. Evidence is null
+    // rather than a 503 — deletion stays an explicit action.
+    return enrichWatchList(entries, ctx?.projection ?? null);
   }
 
   async function addWatchList(ctx) {

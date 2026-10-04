@@ -1,6 +1,6 @@
 import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { createTestServer, hash } from './server-helpers.js';
+import { createTestServer, hash, productRec, storeRec, offerRec, daysAgo } from './server-helpers.js';
 
 async function fetchJson(url, options = {}) {
   const res = await fetch(url, options);
@@ -465,6 +465,126 @@ describe('private API', () => {
         });
         assert.equal(res.status, 400);
         assert.equal(res.body.error.code, 'VALIDATION_ERROR');
+      } finally {
+        await srv.close();
+      }
+    });
+  });
+
+  describe('watch list evidence (#234)', () => {
+    // Default listing page is 42 rows by updated_at. The watched product is
+    // older than 42 fillers, so a join that only annotates page 1 would miss
+    // it. Evidence must still match GET /api/products for that id.
+    function evidenceFixture() {
+      const records = [storeRec('freshchoice:avondale')];
+      for (let i = 0; i < 42; i++) {
+        records.push(productRec(`freshchoice:fill${i}`, {
+          observedAt: daysAgo(0),
+          data: { name: `Filler ${i}` },
+        }));
+      }
+      records.push(
+        productRec('freshchoice:claim', {
+          observedAt: daysAgo(40),
+          data: { name: 'Claimed Special' },
+        }),
+        offerRec('freshchoice:claim', 'freshchoice:avondale',
+          { regularCents: 280, promoCents: 100 },
+          {
+            observedAt: daysAgo(1),
+            promotion: { type: 'SPECIAL', memberOnly: false, saveCents: 180, savePercent: 64.29 },
+          }),
+      );
+      return records;
+    }
+
+    it('joins projection evidence in the listing shape, newest watch first', async () => {
+      const srv = await createTestServer({ records: evidenceFixture() });
+      try {
+        const { baseUrl } = srv;
+        const { sid } = await registerAndLogin(baseUrl, 'evidenceuser', 'password123');
+        const gone = await fetchJson(`${baseUrl}/api/watch-list`, {
+          method: 'POST',
+          headers: authHeaders(sid),
+          body: JSON.stringify({ targetKind: 'product', targetId: 'freshchoice:gone', label: 'Gone' }),
+        });
+        assert.equal(gone.status, 200);
+        const live = await fetchJson(`${baseUrl}/api/watch-list`, {
+          method: 'POST',
+          headers: authHeaders(sid),
+          body: JSON.stringify({ targetKind: 'product', targetId: 'freshchoice:claim', label: 'Claimed Special' }),
+        });
+        assert.equal(live.status, 200);
+        srv.appDb.db.prepare('UPDATE watch_list_entries SET created_at = ? WHERE id = ?')
+          .run('2026-01-01T00:00:00Z', gone.body.id);
+        srv.appDb.db.prepare('UPDATE watch_list_entries SET created_at = ? WHERE id = ?')
+          .run('2026-09-01T00:00:00Z', live.body.id);
+
+        const list = await fetchJson(`${baseUrl}/api/watch-list`, { headers: authHeaders(sid) });
+        assert.equal(list.status, 200);
+        assert.ok(Array.isArray(list.body));
+        assert.equal(list.body.length, 2, 'a missing product is retained');
+        assert.equal(list.body[0].label, 'Claimed Special', 'newest created_at first');
+        assert.equal(list.body[0].id, live.body.id, 'entry id stays the watch id, not the product id');
+        assert.equal(list.body[0].created_at, '2026-09-01T00:00:00Z');
+        assert.equal(list.body[0].target_kind, 'product');
+        assert.equal(list.body[0].target_id, 'freshchoice:claim');
+
+        const evidence = list.body[0].evidence;
+        assert.equal(evidence.verdict, 'advertised_only');
+        assert.equal(evidence.observations.count, 1);
+        assert.equal(evidence.cents.current, 100);
+        const listing = await fetchJson(`${baseUrl}/api/products?query=${encodeURIComponent('Claimed Special')}`);
+        const row = listing.body.products.find(p => p.id === 'freshchoice:claim');
+        assert.deepEqual(evidence, row, 'evidence is the listing row, same field names');
+
+        assert.equal(list.body[1].label, 'Gone');
+        assert.equal(list.body[1].target_id, 'freshchoice:gone');
+        assert.equal(list.body[1].evidence, null, 'missing product: evidence null, entry kept');
+        assert.equal(list.body[1].id, gone.body.id);
+      } finally {
+        await srv.close();
+      }
+    });
+
+    it('a non-product target is kept with evidence null, not a 500', async () => {
+      const srv = await createTestServer({ records: [] });
+      try {
+        const { baseUrl } = srv;
+        const { sid } = await registerAndLogin(baseUrl, 'kinduser', 'password123');
+        const add = await fetchJson(`${baseUrl}/api/watch-list`, {
+          method: 'POST',
+          headers: authHeaders(sid),
+          body: JSON.stringify({ targetKind: 'category', targetId: 'paknsave:dairy', label: 'Dairy' }),
+        });
+        assert.equal(add.status, 200);
+        const list = await fetchJson(`${baseUrl}/api/watch-list`, { headers: authHeaders(sid) });
+        assert.equal(list.status, 200);
+        assert.equal(list.body.length, 1);
+        assert.equal(list.body[0].target_kind, 'category');
+        assert.equal(list.body[0].label, 'Dairy');
+        assert.equal(list.body[0].evidence, null);
+      } finally {
+        await srv.close();
+      }
+    });
+
+    it('an absent projection still returns the watch list, evidence null', async () => {
+      const srv = await createTestServer({ skipProjDb: true });
+      try {
+        const { baseUrl } = srv;
+        const { sid } = await registerAndLogin(baseUrl, 'noproj', 'password123');
+        const add = await fetchJson(`${baseUrl}/api/watch-list`, {
+          method: 'POST',
+          headers: authHeaders(sid),
+          body: JSON.stringify({ targetKind: 'product', targetId: 'paknsave:milk', label: 'Milk' }),
+        });
+        assert.equal(add.status, 200);
+        const list = await fetchJson(`${baseUrl}/api/watch-list`, { headers: authHeaders(sid) });
+        assert.equal(list.status, 200);
+        assert.equal(list.body.length, 1);
+        assert.equal(list.body[0].label, 'Milk');
+        assert.equal(list.body[0].evidence, null);
       } finally {
         await srv.close();
       }

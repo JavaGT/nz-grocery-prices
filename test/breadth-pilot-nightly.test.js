@@ -33,6 +33,8 @@ if (argv[0] === "-e") {
       console.log(JSON.stringify({ healthy: false, error: "no summary" }));
     }
   });
+} else if ((argv[0] ?? "").endsWith("publish-breadth-projection.js")) {
+  console.log(JSON.stringify({ phase: "projection", published: true, reason: "test-stub" }));
 } else if ((argv[1] ?? "").endsWith("breadth-pilot-gate.js")) {
   console.log("streak=0/3 lastNight=fake (test stub)");
 } else {
@@ -94,7 +96,9 @@ async function retailerLines(healthLines, retailer) {
 test("healthy night: one health line per retailer, no catch-up, exit 0", async () => {
   const { code, healthLines, runLog } = await runNightly();
   assert.equal(code, 0);
-  assert.equal(healthLines.length, 5);
+  assert.equal(healthLines.length, 6);
+  assert.equal(healthLines.filter((line) => line.includes(" projection ") && !line.includes("exit=")).length, 1);
+  assert.match(healthLines.at(-1), /"reason":"test-stub"/);
   assert.equal(runLog.includes("catch-up"), false);
 });
 

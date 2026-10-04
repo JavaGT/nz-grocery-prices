@@ -39,7 +39,7 @@ fails fast with the rejection message instead of a red-herring test run.
 | `scripts/foodstuffs-mobile-breadth.js`, `scripts/freshchoice-breadth.js` | `node --test test/foodstuffs-mobile-breadth.test.js test/freshchoice-breadth.test.js` |
 | `scripts/lib/breadth-helpers.js` (shared breadth helpers, discovery TTL) | `node --test test/breadth-helpers.test.js` |
 | `scripts/retailers-nightly.js` (non-grocery rotation orchestrator) | `node --test test/retailers-nightly.test.js` |
-| `scripts/breadth-pilot-nightly.sh` | `sh -n scripts/breadth-pilot-nightly.sh` |
+| `scripts/breadth-pilot-nightly.sh`, `scripts/lib/publish-breadth-projection.js` | `sh -n scripts/breadth-pilot-nightly.sh && node --test test/publish-breadth-projection.test.js test/breadth-pilot-nightly.test.js` |
 | `scripts/breadth-report.js` | `node --test test/breadth-report.test.js` |
 | `retailers/_lib/http.js` (per-origin pacing), `retailers/_lib/curl-transport.js` | `node --test test/retailers/http-pacing.test.js` |
 | `src/archive.js`, `src/analytics.js` | `node --test test/archive.test.js test/analytics.test.js` |

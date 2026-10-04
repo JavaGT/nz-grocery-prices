@@ -10,7 +10,9 @@
 
 ### 1.1 Architectural principle
 
-**JSONL is authoritative and lossless; SQLite is a rebuildable read-only projection.** Every collected fact lives first in `data/prices.jsonl` (v2 change-only format). The SQLite projection database at `data/prices.db` is a deterministic materialization of the JSONL archive, rebuilt on demand and never written to directly by collectors. This preserves the append-only audit trail and makes the price projection disposable.
+**JSONL is authoritative and lossless; SQLite is a rebuildable read-only projection.** Every collected fact lives first in a JSONL archive (v2 change-only format). A projection DB is a deterministic materialization of a JSONL archive, rebuilt on demand and never written to directly by collectors. This preserves the append-only audit trail and makes the price projection disposable.
+
+**Serving path (landed):** `resolveProjectionPath` in `src/app/server.js` prefers `PRICES_DB` when set, otherwise `data/prices-breadth.db` when that file exists, otherwise `data/prices.db`. Startup rebuilds the chosen file only when it is missing, from `JSONL_PATH` (default `data/prices.jsonl`). The nightly breadth script publishes `data/prices-breadth.db` from the five live lane files after collection; it does not rebuild from `data/breadth-union.jsonl`. `data/prices.db` remains the fallback projection of `data/prices.jsonl`.
 
 **Two-DB separation:** A separate application database `data/app.db` stores user data (accounts, sessions, store preferences, watch lists, saved searches) that MUST survive projection rebuilds. The projection DB holds only the price data deterministically derived from JSONL; the app DB holds user state that is not derived from JSONL. Rebuilding the projection MUST never touch `data/app.db`. See §3.7.
 
@@ -53,10 +55,12 @@ The `prices` repo is fully self-contained. All runtime dependencies are in its o
 ```
 Retailer APIs
      ↓ (adapters collect)
-data/prices.jsonl  ←── authoritative, append-only JSONL
-     ↓ (scripts/build-db.js or app startup)
-data/prices.db     ←── rebuildable read projection (SQLite, WAL mode, node:sqlite)
-     ↓ (src/app/server.js reads via src/sqlite/projection-repository.js)
+data/prices.jsonl  ←── fallback archive (JSONL_PATH). Breadth lanes are separate.
+     ↓ (startup rebuild only if the chosen projection file is missing)
+data/prices.db     ←── fallback projection. Serving file is data/prices-breadth.db
+                       when present (resolveProjectionPath). Nightly publishes that
+                       file from the live lane union, not from this jsonl.
+     ↓ (src/app/server.js reads the resolved projection)
 HTTP API (JSON)    ←── public + authenticated endpoints
      ↓
 SPA frontend       ←── public/ (price•minder brand)
@@ -76,9 +80,9 @@ data/app.db        ←── persistent user data (NEVER rebuilt from JSONL)
 ### 2.3 App server startup sequence
 
 1. Open SQLite at `data/app.db` (create if absent) — this DB is NEVER rebuilt
-2. Open SQLite at `data/prices.db` (create if absent) — projection DB
+2. Open the projection from `resolveProjectionPath`: `PRICES_DB` if set, else `data/prices-breadth.db` when present, else `data/prices.db`
 3. Apply pending migrations to both DBs (see §3.3)
-4. Check JSONL fingerprint — rebuild SQLite projection if stale
+4. If the chosen projection file is missing, rebuild it from `JSONL_PATH` (default `data/prices.jsonl`). A present file is not rebuilt at startup. The breadth projection is republished by `scripts/breadth-pilot-nightly.sh` after collection.
 5. Start HTTP listener
 6. Serve 503 during migration; never serve on partial schema
 
@@ -425,16 +429,16 @@ The spec mandates separate `data/prices.db` (projection) and `data/app.db` (appl
 | Backup/restore clarity | Which tables to exclude? | Obvious — projection is disposable |
 | Connection overhead | One connection | Two connections |
 
-Decision: **Two DBs**. The projection build (`scripts/build-db.js` and startup rebuild) MUST only open `data/prices.db`. It MUST NOT open or modify `data/app.db`. The app server opens both.
+Decision: **Two DBs**. Projection builds (`scripts/build-db.js`, the nightly breadth publish, and the startup rebuild) open the projection path they were given — `data/prices-breadth.db` for the nightly, the resolved path at startup. They MUST NOT open or modify `data/app.db`. The app server opens the resolved projection and `data/app.db`.
 
 ### 3.8 Rollback and recovery
 
 - **Schema migration failure:** If any migration fails to apply, the process exits immediately. The database is left in its pre-migration state (migrations are applied inside transactions). Manual recovery: fix the migration file, restart.
-- **JSONL rebuild failure:** If rebuild fails mid-transaction, the transaction rolls back and the existing (`data/prices.db`) is preserved. A warning is logged with the error details. The server continues serving from the previous DB.
+- **JSONL rebuild failure:** If rebuild fails before the atomic publish rename, the existing projection file is preserved. A warning is logged with the error details. The server continues serving from the previous DB. The nightly zero-signal guard does the same when a new breadth build has 0 `deal_signals` and the current `data/prices-breadth.db` has more than 0.
 - **Malformed JSONL line:** If a JSONL line cannot be parsed, it is skipped with a logged warning (including file path and line number). Rebuild continues with remaining lines. The `import_runs.errors` counter is incremented.
 - **Missing JSONL:** If `data/prices.jsonl` does not exist, the server starts in degraded mode (no projection DB) and falls back to `JsonlObservationRepository`.
 - **Stale/missing archive:** The `_freshness` field in every API response indicates whether collection data exists and its age. The frontend renders the appropriate stale state.
-- **Corrupt SQLite:** If `data/prices.db` fails to open (SQLITE_CORRUPT), delete it and rebuild. If `data/app.db` is corrupt, the process exits — manual recovery via schema re-creation is required but user data loss may occur (backup `data/app.db` regularly).
+- **Corrupt SQLite:** If the resolved projection file fails to open (SQLITE_CORRUPT), delete it and rebuild. If `data/app.db` is corrupt, the process exits — manual recovery via schema re-creation is required but user data loss may occur (backup `data/app.db` regularly).
 
 ---
 
@@ -764,11 +768,11 @@ Every MUST below has adjacent MUST NOT and/or SHOULD NOT constraints.
 
 ### 9.2 Concurrency model
 - Both SQLite DBs use WAL mode enables concurrent reads from app and CLI
-- Single writer: only `scripts/build-db.js` or the app's startup rebuild writes to `data/prices.db`
+- Single writer of a projection file: `scripts/build-db.js` (including the nightly publish of `data/prices-breadth.db`) or the app's startup rebuild when the chosen file is missing. Neither writes `data/app.db`.
 - Rebuild uses `EXCLUSIVE` transaction — readers get `SQLITE_BUSY` during rebuild
 - App retries read on SQLITE_BUSY up to 3 times with 100ms backoff
 - The daily archive runner writes only to JSONL (single writer via mkdir lock)
-- SQLite is rebuilt on next app startup, never during active collection
+- The breadth projection is rebuilt by the nightly script after collection finishes, not during the lane crawls. Startup does not rebuild a projection file that already exists.
 - `data/app.db` has its own WAL and is never contended by rebuilds
 
 ---
@@ -776,7 +780,7 @@ Every MUST below has adjacent MUST NOT and/or SHOULD NOT constraints.
 ## 10. Phased Acceptance Criteria
 
 ### Phase 1: Foundation (SQLite projection)
-- [ ] `data/prices.db` builds from `data/prices.jsonl` via `scripts/build-db.js`
+- [ ] `data/prices.db` builds from `data/prices.jsonl` via `scripts/build-db.js` (fallback projection). The serving breadth file is `data/prices-breadth.db`, published by the nightly from the live lane union, not from `data/breadth-union.jsonl`.
 - [ ] Deterministic rebuild: same JSONL → same fingerprint → no-op rebuild
 - [ ] Schema migrations apply in order; failure exits process
 - [ ] All projection tables created with correct constraints

@@ -26,6 +26,13 @@
 # JSON object per line (small single appends). An unhealthy lane also gets
 # its full summary JSON appended to the run log for forensics — the health
 # line deliberately caps warnings to stay one line.
+#
+# After the collection gate, the script publishes data/prices-breadth.db
+# from the live lane files (see scripts/lib/publish-breadth-projection.js).
+# That step logs its own line and does not change this script's exit code.
+# The projection health line has no `exit=` token: breadth-pilot-gate.js
+# treats `<stamp> <token> exit=<n>` as a retailer verdict and marks a night
+# unhealthy when the retailer count is not exactly five.
 
 set -u
 
@@ -224,6 +231,32 @@ fi
   --health-log "$HEALTH_LOG" \
   >> "$RUN_LOG" 2>/dev/null \
   || true
+
+# Projection publish (#237). Collection exit stays `overall`. The helper
+# unions the five live lane files, builds to a staging DB, and withholds
+# the rename when the new build has 0 deal_signals and the serving DB has
+# some. A missing serving DB still publishes. Failure here is a log line,
+# not a collection failure.
+publish_projection() {
+  echo "--- projection-publish $(date -u +%H:%M:%SZ)" >> "$RUN_LOG"
+  result="$("$NODE" "$REPO_ROOT/scripts/lib/publish-breadth-projection.js" \
+    --repo-root "$REPO_ROOT" \
+    --output "$REPO_ROOT/data/prices-breadth.db" \
+    2>>"$ERROR_LOG")" || true
+  case "$result" in
+    '{'*) ;;
+    *) result='{"phase":"projection","published":false,"reason":"publish-step-failed"}' ;;
+  esac
+  # No `exit=` token — the collection gate must ignore this line.
+  echo "${LOG_STAMP} projection ${result}" >> "$HEALTH_LOG"
+  echo "=== projection-publish ${result} ===" >> "$RUN_LOG"
+  case "$result" in
+    *'"published":false'*)
+      echo "=== PROJECTION UNPUBLISHED ${result} ===" >> "$RUN_LOG"
+      ;;
+  esac
+}
+publish_projection || true
 
 echo "=== breadth-pilot done overall=$overall ===" >> "$RUN_LOG"
 exit "$overall"

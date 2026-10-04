@@ -50,21 +50,34 @@ not the retailer, not the discount badge — is the hero.
 - **Basket is a MODE on the Ledger** — a store-scoped selection of Ledger rows
   plus quantity and a running total. Not a third top-level surface.
 
-### The data is not what the default projection says
+### The data is not what the fallback projection says
 
-`data/prices.db` (the default the server opens) still reads an old July
-archive: 3 days of history, 72 days stale, `deal_signals` **empty**, and
-**zero deals rendered**. The real corpus is the breadth archive.
+Breadth serving wiring is done. `resolveProjectionPath` in
+`src/app/server.js` prefers `PRICES_DB` when set, otherwise
+`data/prices-breadth.db` when that file exists, otherwise `data/prices.db`.
+Startup rebuilds only when the chosen file is missing, and then from
+`JSONL_PATH` (default `data/prices.jsonl`) — not from the breadth lanes.
 
-**`data/prices-breadth.db` is now built from it** (2026-09-27, 144,676 records,
-0 errors) and is the database the app should be reading. Measured from that
-projection:
+`data/prices.db` is that fallback. It still reads an old July archive: 3
+days of history, `deal_signals` **empty**, and **zero deals rendered**. The
+real corpus is the breadth archive.
+
+**`data/prices-breadth.db` is the serving projection** when it is present.
+It was first built 2026-09-27 (144,676 records, 0 errors). The nightly
+script (`scripts/breadth-pilot-nightly.sh`) republishes it after the
+collection gate by unioning the live lane files — not
+`data/breadth-union.jsonl`, which has been stale since 2026-09-26. A
+rebuild from that stale union materialises zero `deal_signals` because
+`DEAL_SIGNAL_PARAMS.freshWithinDays` is 7. The publish step withholds the
+new file when it has 0 `deal_signals` and the current serving DB has more
+than 0, so a stale rebuild cannot blank the UI. A failed publish does not
+fail the collection night. Measured from the 2026-09-27 build:
 
 | | Grocery (breadth, projected) | Tech / general (497 retailers, still unprojected) |
 |---|---|---|
 | Offers | 100,648 | 200,769 |
 | Distinct products | 38,348 | 186,447 |
-| Observed | **27 Aug – 26 Sep** (current) | 12 – 25 Sep |
+| Observed | **27 Aug – 26 Sep** (as built 2026-09-27) | 12 – 25 Sep |
 | Products with an image | **15,646 (40.8%)** | ~97% |
 | `price.regularCents` | 100% | 100% |
 | Genuine discounts | 24,309 promo + 2,913 member = **27,222** | **33,559 — more than grocery** |
@@ -178,14 +191,32 @@ read the same in both themes.
 ### Sequencing — read this before starting any UI work
 
 `scripts/build-db.js --file <jsonl> --output <db>` ingests this v2 format and
-already refuses to write to `app.db`. The breadth projection is **built** at
-`data/prices-breadth.db`; the remaining wiring is to make the app open it
-instead of the stale `data/prices.db`.
+already refuses to write to `app.db`. Breadth serving wiring is **done**:
+the app opens `data/prices-breadth.db` when it exists
+(`resolveProjectionPath`). `scripts/breadth-pilot-nightly.sh` rebuilds that
+file after the collection gate. The union is the five live lane archives
+the run just updated:
 
-If the app is still showing zero deals, that is a **wiring** problem, not a
-data problem. `DEAL_SIGNAL_PARAMS` requires `freshWithinDays: 7`, which is why
-the old July archive correctly materialised zero rows; the breadth projection
-materialises 11,645.
+- `data/breadth-pilot.jsonl` — PAK'nSAVE only (New World was purged from
+  this file on 2026-09-05)
+- `data/breadth-pilot-nw.jsonl` — New World
+- `data/breadth-pilot-fc.jsonl` — FreshChoice
+- `data/breadth-pilot-tw.jsonl` — The Warehouse
+- `data/breadth-pilot-ww.jsonl` — Woolworths
+
+Do not rebuild from `data/breadth-union.jsonl`. That file is a stale 26 Sep
+snapshot, and a rebuild from it materialises zero `deal_signals` under
+`freshWithinDays: 7`. The publish step builds to a staging file first and
+withholds the rename when the new build has 0 `deal_signals` and the
+current serving DB has more than 0. A first build (no serving DB yet) still
+publishes. A failed or withheld publish does not change the collection
+exit. Startup does not do this rebuild: it rebuilds only when the chosen
+projection file is missing, from `JSONL_PATH`.
+
+If the app is showing zero deals, read the projection health line before
+calling it a wiring bug. `DEAL_SIGNAL_PARAMS.freshWithinDays: 7` is why a
+stale archive materialises zero rows; the 2026-09-27 breadth build
+materialised 11,645.
 
 The record/history layer (Ledger table, confidence readout, unit-price column)
 renders against data already on disk. Do not starve it waiting on the deal
@@ -246,9 +277,11 @@ layer, and do not mistake "the app shows zero deals" for "the app has no data".
 
 ## Hard rules (load-bearing — violating these is a bug)
 
-- **Two-DB separation.** `data/prices.db` (projection, rebuildable, no user
-  data) and `data/app.db` (persistent user data, never rebuilt) are separate.
-  A rebuild script that opens `app.db` is a critical bug.
+- **Two-DB separation.** Projection files (`data/prices.db`,
+  `data/prices-breadth.db`) are rebuildable and hold no user data.
+  `data/app.db` (persistent user data) is never rebuilt. A rebuild script
+  that opens `app.db` is a critical bug. The server opens the projection
+  from `resolveProjectionPath`, not `app.db`.
 - **Never confirm fuzzy matches.** Fuzzy candidates are `review_state:
   'candidate'`, returned separately. Only `auto_gtin`, `auto_source_id`, and
   `human_reviewed` are confirmed. Don't relax this.
@@ -343,3 +376,12 @@ behavior lessons go in `~/.config/opencode/rules/lessons.md`.)
   than exactly 1 night breaks the chain). Any new streak/gate counted from
   appended lines must anchor the same way, and "no summary line for a run"
   is a failure signal, never absence of evidence.
+- 2026-10-05 — `data/breadth-pilot.jsonl` is the PAK'nSAVE lane only. New
+  World writes `data/breadth-pilot-nw.jsonl`. `data/breadth-union.jsonl` is
+  not a live lane; the nightly unions the five live lane files and must not
+  cat a combined snapshot back in (#237).
+- 2026-10-05 — A breadth health-log line that matches
+  `<stamp> <token> exit=<n>` is a retailer verdict.
+  `breadth-pilot-gate.js` marks a run complete only when `latest.size === 5`.
+  An extra `exit=` line (projection publish included) marks the night
+  unhealthy. Projection outcome lines omit `exit=` (#237).

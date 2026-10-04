@@ -68,21 +68,29 @@ Environment variables:
 | `PORT` | `3010` | HTTP listener port |
 | `HOST` | `127.0.0.1` | Listen address |
 | `JSONL_PATH` | `data/prices.jsonl` | Authoritative archive path |
-| `PRICES_DB` | `data/prices.db` | Projection DB path (rebuildable) |
+| `PRICES_DB` | unset: `data/prices-breadth.db` if that file exists, else `data/prices.db` | Projection DB path. Set to pin either file. |
 | `APP_DB` | `data/app.db` | Application DB path (auth, prefs, user data) |
 
 ### Two-DB lifecycle
 
-- **`data/prices.db` (projection DB):** A rebuildable read-only materialization
-  of the JSONL archive. Created by `npm run build-db` or on first app startup.
-  Destroy and rebuild at any time — it contains NO user data.
+- **`data/prices-breadth.db` (serving projection):** The file the app opens
+  when `PRICES_DB` is unset and this file exists. Rebuilt by the nightly
+  breadth script from the live lane archives. Contains NO user data.
+- **`data/prices.db` (fallback projection):** A rebuildable read-only
+  materialization of `data/prices.jsonl`. Opened only when the breadth
+  projection is absent and `PRICES_DB` is unset. Destroy and rebuild at any
+  time — it contains NO user data.
 - **`data/app.db` (application DB):** Persistent user data (accounts, sessions,
   watch lists, saved searches, preferred stores, product match pairs). NEVER
   rebuilt from JSONL. Preserved across rebuilds. Backup regularly.
 
-The app server opens both databases at startup:
+The app server opens both databases at startup (`resolveProjectionPath` in
+`src/app/server.js`):
 1. Open `data/app.db` (create if absent), apply pending app migrations
-2. Open `data/prices.db` (create if absent), verify fingerprint, rebuild if stale
+2. Open the projection path: `PRICES_DB` if set, else `data/prices-breadth.db`
+   when present, else `data/prices.db`. Rebuild from `JSONL_PATH` only when
+   that file is missing — a present file is not rebuilt at startup, even if
+   stale. The nightly script publishes the breadth projection after collection.
 3. Start HTTP listener
 
 ### Matching (cross-retailer product linking)
@@ -112,13 +120,14 @@ npm run matching -- --fuzzy
 Matching CLI options: `--prices-db <path>` (default `data/prices.db`),
 `--app-db <path>` (default `data/app.db`), `--fuzzy` (include fuzzy candidates).
 
-### Deals (runtime computation)
+### Deals (materialized projection)
 
-Deal signals are computed **at runtime** from offer data, not from a pre-built
-table. The `GET /api/deals` endpoint calls `calculateSales()` and
-`calculateOngoingSales()` from `src/analytics.js` with a 90-day baseline,
-3-sample minimum, and 7-day freshness window. No rebuild step is required
-for deals to reflect the latest data.
+`GET /api/deals` reads the projection's `deal_signals` rows. Those rows are
+written by the projection rebuild (`src/sqlite/deal-materialization.js`,
+reusing `src/analytics.js`: 90-day baseline, 3-sample minimum, 7-day
+freshness window). They are not computed on the request path. The nightly
+breadth publish is what refreshes the serving file; startup does not rebuild
+a projection that already exists.
 
 **Truth semantics (MUST-11 constraint):**
 - An advertised deal requires `promo_cents < regular_cents` — a concrete
@@ -131,10 +140,8 @@ for deals to reflect the latest data.
   policy. The analytics support `member` policy for future use.
 - Offers where `promo_cents > regular_cents` are never classified as deals.
 
-The legacy `deal_signals` and `product_matches` tables in the projection DB
-schema (`001_initial.sql`) are retained for compatibility but are **not**
-populated by any current pipeline. Source of truth for cross-retailer matching
-is `product_match_pairs` in `data/app.db`.
+`deal_signals` is populated by the projection rebuild. `product_matches` is
+not: match truth is `product_match_pairs` in `data/app.db`.
 
 ### Collector commands (existing, unchanged)
 

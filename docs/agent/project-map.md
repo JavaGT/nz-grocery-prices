@@ -59,17 +59,30 @@ docs/apis/             upstream API docs for every scraper surface (index: docs/
 test/                  mirrors src/ structure (see verification.md)
 artifacts/             committed automation receipts (see docs/agent/automation-receipts.md)
 data/                  gitignored: prices.jsonl, prices.db, app.db, collection-health.jsonl
-  breadth-pilot-*.jsonl  grocery "breadth" campaign (fc/nw/tw/ww) — the
-                        CURRENT corpus, 27 Aug–26 Sep. Union them with
-                        `cat data/breadth-pilot-{fc,nw,tw,ww}.jsonl >
-                        data/breadth-union.jsonl` (144,676 records) and
-                        project with
-                        `node scripts/build-db.js --file <path> --output <db>`.
-  prices-breadth.db     projection OF the breadth union (built 2026-09-27,
-                        0 errors): 100,648 offers, 38,348 products, 15,646
-                        with images, 11,645 deal_signals. The app does NOT
-                        open this yet — prices.db still points at the old
-                        July prices.jsonl, so the UI renders zero deals.
+  breadth-pilot-*.jsonl  grocery breadth lanes. Live set, no double-count:
+                        data/breadth-pilot.jsonl (PAK'nSAVE only — New World
+                        was purged 2026-09-05), data/breadth-pilot-nw.jsonl,
+                        data/breadth-pilot-fc.jsonl, data/breadth-pilot-tw.jsonl,
+                        data/breadth-pilot-ww.jsonl. The nightly
+                        (scripts/lib/publish-breadth-projection.js) unions
+                        those five, skipping a missing file, and does not
+                        read data/breadth-union.jsonl. That snapshot has been
+                        stale since 2026-09-26; rebuilding it materialises
+                        zero deal_signals under freshWithinDays: 7.
+  prices-breadth.db     serving projection when present. resolveProjectionPath
+                        (src/app/server.js): PRICES_DB if set, else this file
+                        when it exists, else prices.db. First built
+                        2026-09-27 (144,676 records, 0 errors): 100,648
+                        offers, 38,348 products, 15,646 with images, 11,645
+                        deal_signals — as built 2026-09-27, not a live count.
+                        The nightly republishes it after the collection gate
+                        and withholds a 0-signal build when this file already
+                        has signals. The app opens this file when it exists.
+  prices.db             fallback projection of data/prices.jsonl (old July
+                        archive, zero deal_signals). Opened only when
+                        prices-breadth.db is absent and PRICES_DB is unset.
+                        Startup rebuilds the chosen file only when it is
+                        missing, from JSONL_PATH, not from the breadth lanes.
   non-grocery.jsonl      497-retailer general merchandise — 200,769 offers,
                         186,447 products, ~97% with images, no unit prices,
                         87% single-observation. Also NOT projected, no UI.
@@ -77,9 +90,10 @@ data/                  gitignored: prices.jsonl, prices.db, app.db, collection-h
 
 ## Two-DB boundary (load-bearing)
 
-`data/prices.db` (projection) and `data/app.db` (user data) are **separate
-files opened by separate classes**. A rebuild script that opens `app.db` is a
-critical bug. Matching writes to `app.db.product_match_pairs`; the projection
+`data/prices.db` and `data/prices-breadth.db` (projections) and `data/app.db`
+(user data) are **separate files opened by separate classes**. The server
+opens the projection from `resolveProjectionPath` and `app.db` from its own
+class. A rebuild script that opens `app.db` is a critical bug. Matching writes to `app.db.product_match_pairs`; the projection
 DB's `product_matches` table is a **dead artifact** — do not read or write
 it. `deal_signals` is a rebuild-populated cache of analytics output
 (DECISIONLOG 2026-09-06, owner-approved; see

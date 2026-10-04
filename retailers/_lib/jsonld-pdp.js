@@ -146,17 +146,21 @@ export class JsonLdPdpClient {
 
   /**
    * Walk sitemap product URLs and map each PDP through `mapHtml`.
-   * Speaking the shared runner contract, the real cost (one request per
-   * product) is bounded to maxPages × pageSize products per run.
+   * Speaking the shared runner contract, the cost is bounded: at most
+   * maxPages × pageSize PDP URLs are *fetched* per run (#60). Dead or
+   * unmappable URLs spend that budget too — otherwise a sitemap full of
+   * stale URLs turns a bounded run into an unbounded crawl. Successful
+   * observations are reported by the returned array's length.
    */
   async collectProducts({ maxPages = 10, pageSize = 10, observedAt } = {}) {
     const store = this.getStore();
     const maxProducts = maxPages * pageSize;
     const urls = await this.listProductUrls();
     const observations = [];
-    let fetched = 0;
+    let attempted = 0;
     for (const url of urls) {
-      if (fetched >= maxProducts) break;
+      if (attempted >= maxProducts) break;
+      attempted += 1;
       let html;
       try {
         html = await this.#text(url, `pdp ${this.slug}`);
@@ -176,7 +180,6 @@ export class JsonLdPdpClient {
       });
       if (observation) {
         observations.push(observation);
-        fetched += 1;
       }
     }
     return observations;

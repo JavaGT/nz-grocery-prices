@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { jsonLdProductSpec, parseJsonLdProducts } from "../../retailers/_lib/jsonld-pdp.js";
+import { JsonLdPdpClient, jsonLdProductSpec, parseJsonLdProducts } from "../../retailers/_lib/jsonld-pdp.js";
 import { mapHit } from "../../retailers/super-liquor/index.js";
+import { parseObservation } from "../../src/domain/observation.js";
 
 test("jsonLdProductSpec reads offer arrays, AggregateOffer lowPrice, and string prices", () => {
   const array = jsonLdProductSpec({
@@ -53,4 +54,54 @@ test("super-liquor mapHit puts the was-price in regular and the current price in
   });
   assert.equal(plain.regularCents, 2000);
   assert.equal(plain.promoCents, undefined);
+});
+
+test("collectProducts spends its budget on attempted PDP URLs, not only successes (#60)", async () => {
+  const pdpCalls = [];
+  const sitemap = `<urlset>${["a", "b", "c", "d"]
+    .map((s) => `<url><loc>https://example.co.nz/p/${s}</loc></url>`)
+    .join("")}</urlset>`;
+  const client = new JsonLdPdpClient({
+    slug: "example",
+    origin: "https://example.co.nz",
+    sitemaps: ["https://example.co.nz/sitemap.xml"],
+    mapHtml: (html, url) => {
+      const [product] = parseJsonLdProducts(html);
+      const spec = jsonLdProductSpec(product);
+      // Family contract: mapHtml returns the FULL spec minus store fields —
+      // every real consumer (officemax, moore-wilsons, commonsense-organics)
+      // supplies retailerProductId + url, and buildObservation drops
+      // identity-less specs.
+      return spec ? { ...spec, retailerProductId: url, url } : undefined;
+    },
+    fetch: async (url) => {
+      if (String(url).endsWith(".xml")) {
+        return { ok: true, status: 200, statusText: "OK", text: async () => sitemap };
+      }
+      pdpCalls.push(String(url));
+      if (pdpCalls.length === 2) throw new Error("503 dead URL"); // /b is dead
+      return {
+        ok: true,
+        status: 200,
+        statusText: "OK",
+        text: async () =>
+          `<script type="application/ld+json">${JSON.stringify({
+            "@type": "Product",
+            name: "Thing",
+            offers: { price: "5.00", priceCurrency: "NZD" },
+          })}</script>`,
+      };
+    },
+  });
+  const observations = await client.collectProducts({
+    maxPages: 1,
+    pageSize: 2,
+    observedAt: "2026-09-06T00:00:00.000Z",
+  });
+  // Budget of 2 attempts: /a succeeds, /b is dead — /c and /d must never
+  // be fetched, otherwise a sitemap full of dead URLs is an unbounded crawl.
+  assert.equal(pdpCalls.length, 2);
+  assert.equal(observations.length, 1);
+  parseObservation(observations[0]);
+  assert.equal(observations[0].source.retailerProductId, "https://example.co.nz/p/a");
 });

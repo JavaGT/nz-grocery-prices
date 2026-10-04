@@ -156,25 +156,23 @@ export function createErrorState(message, onRetry) {
   return wrap;
 }
 
-// Inline failure feedback for a failed destructive row action (remove/delete):
-// keep the row, replace any previous message, and say the action did not land.
-export function showRowError(item, message) {
-  for (const child of [...item.children]) {
-    if (child.classList && child.classList.contains('row-error')) child.remove();
-  }
-  item.appendChild(el('span', {
-    className: 'row-error',
-    style: 'color:var(--orange);font-size:13px',
-    role: 'status',
-  }, message));
-}
-
 // Paired clear: a later success must take the failure text with it — a row
 // that shows "couldn't add" next to a "✓ added" is asserting both at once.
 export function clearRowError(item) {
   for (const child of [...item.children]) {
     if (child.classList && child.classList.contains('row-error')) child.remove();
   }
+}
+
+// Inline failure feedback for a failed destructive row action (remove/delete):
+// keep the row, replace any previous message, and say the action did not land.
+export function showRowError(item, message) {
+  clearRowError(item);
+  item.appendChild(el('span', {
+    className: 'row-error',
+    style: 'color:var(--orange);font-size:13px',
+    role: 'status',
+  }, message));
 }
 
 export function createFreshnessBanner(freshness) {

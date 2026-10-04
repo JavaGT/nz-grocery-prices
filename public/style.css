@@ -607,10 +607,12 @@ h3 { font-size: 17px; letter-spacing: -0.035em; margin: 0 0 8px; }
 .watchlist-price { font-size: 18px; font-weight: 850; }
 .watchlist-actions { flex-shrink: 0; }
 
-/* Inline row failure text (showRowError). Inside a wrapping flex row of
-   buttons (dialog actions), a full basis forces it onto its own line;
-   inside a table cell the property is inert. */
-.row-error { flex-basis: 100%; }
+/* Inline row failure text (showRowError) has THREE call contexts, and only
+   one may style it: the dialog's WRAPPING action row (own line under the
+   flex-basis-0 buttons), the watchlist <td> (table-cell — inert), and
+   .saved-item (a NON-wrapping flex row where a 100% basis would drive
+   .saved-info to 0px and hide the search's own text). Scope, not class. */
+.dialog-actions .row-error { flex-basis: 100%; }
 
 /* Saved searches */
 .save-search-form {

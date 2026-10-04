@@ -70,6 +70,13 @@ fails fast with the rejection message instead of a red-herring test run.
 - **v1 migration test** → temp-dir CLI pattern in `test/migrate-v1.test.js`:
   run `scripts/migrate-v1-archive.js` via `execFile` against temp copies only;
   never the live archive.
+- **Frontend DOM test** → `installFakeDom()` + `await import(...)` of the real
+  module (see `test/frontend/*.test.js`, proven by `ledger-row.test.js`). SEAM
+  GAP, named 2026-10-05 (review of e7f6cd4): the fake DOM has NO layout engine
+  (`getComputedStyle`, `getBoundingClientRect`, `offsetWidth` all absent), so
+  CSS regressions — an unscoped `flex-basis` collapsing a sibling to 0px —
+  pass green. A change that puts layout-bearing rules on shared classes must
+  be checked in a real browser or scoped so only one context can match.
 
 ## Known footguns in verification
 

@@ -74,11 +74,4 @@ describe('product card price truth (#176/#177)', () => {
     assert.equal(byClass(card, 'pc-save').length, 0);
     assert.equal(byClass(card, 'pc-baseline').length, 0);
   });
-
-  it('legacy surfaces without a claim key keep the plain regular rendering', () => {
-    const card = createProductCard({ ...BASE, regularCents: 500 });
-    assert.equal(byClass(card, 'pc-was')[0].textContent, '$5.00');
-    assert.equal(byClass(card, 'pc-was--none').length, 0);
-    assert.equal(byClass(card, 'pc-save')[0].textContent, '\u221220%');
-  });
 });

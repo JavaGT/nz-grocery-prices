@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import { classifyParsedRecord } from '../archive-records.js';
 import { applyProjectionMigrations } from './schema.js';
 import { materializeDealSignals, deriveDealSignalsCalcVersion } from './deal-materialization.js';
+import { parseJsonColumn } from './parse-json-column.js';
 
 /** Inode/content-size/high-resolution timestamp signature for change detection. */
 function statSignature(filePath) {
@@ -640,18 +641,17 @@ export class ProjectionRepository {
       const price = { regularCents: row.price_regular_cents };
       if (row.price_promo_cents != null) price.promoCents = row.price_promo_cents;
       if (row.price_member_cents != null) price.memberCents = row.price_member_cents;
-      if (row.comparative) {
-        try { price.comparative = JSON.parse(row.comparative); } catch { /* ignore */ }
-      }
-
-      let sourceData = {};
-      try { sourceData = JSON.parse(row.source_data || '{}'); } catch { /* ignore */ }
-      if (sourceData === null || typeof sourceData !== 'object') sourceData = {};
-      let promotionData;
-      if (row.promotion_data) {
-        try { promotionData = JSON.parse(row.promotion_data); } catch { /* ignore */ }
-        if (promotionData === null || typeof promotionData !== 'object') promotionData = undefined;
-      }
+      // One malformed column costs its field, never the row (#252).
+      const comparative = parseJsonColumn(row.comparative);
+      if (comparative != null) price.comparative = comparative;
+      const sourceData = parseJsonColumn(row.source_data, {
+        fallback: {},
+        coerce: p => (p === null || typeof p !== 'object' ? {} : p),
+      });
+      const promotionData = parseJsonColumn(row.promotion_data, {
+        fallback: undefined,
+        coerce: p => (p === null || typeof p !== 'object' ? undefined : p),
+      });
 
       const product = { id: row.product_id };
       if (row.product_name) product.name = row.product_name;
@@ -712,12 +712,9 @@ export class ProjectionRepository {
       state.known = true;
       state.lastSeenAt = snap.observed_at;
 
-      let added = [];
-      try { added = JSON.parse(snap.added || '[]'); } catch { /* ignore */ }
-      if (!Array.isArray(added)) added = [];
-      let removed = [];
-      try { removed = JSON.parse(snap.removed || '[]'); } catch { /* ignore */ }
-      if (!Array.isArray(removed)) removed = [];
+      const asArray = p => (Array.isArray(p) ? p : []);
+      const added = parseJsonColumn(snap.added, { fallback: [], coerce: asArray });
+      const removed = parseJsonColumn(snap.removed, { fallback: [], coerce: asArray });
       for (const id of added) state.active.add(id);
       for (const id of removed) state.active.delete(id);
     }
@@ -738,7 +735,12 @@ export class ProjectionRepository {
     return rows.map(row => ({
       hash: row.hash,
       observedAt: new Date(row.observed_at).toISOString(),
-      product: JSON.parse(row.data || '{}'),
+      // A malformed product blob costs its payload, never the whole history
+      // endpoint — the #228/#180 class of gap, now behind the shared guard.
+      product: parseJsonColumn(row.data, {
+        fallback: {},
+        coerce: p => (p === null || typeof p !== 'object' ? {} : p),
+      }),
     }));
   }
 

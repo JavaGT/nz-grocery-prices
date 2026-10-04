@@ -1,5 +1,6 @@
 import { StatusError, CachedResponse } from '../server.js';
 import { selectEffectivePrice } from '../../analytics.js';
+import { parseJsonColumn } from '../../sqlite/parse-json-column.js';
 
 // Retailer segment is a lowercase slug (hyphens allowed: jb-hifi). The
 // id segment already allowed hyphens (foodstuffs:5010717-ea-000).
@@ -56,14 +57,9 @@ function isSuspectDeal(dropPercent, currentCents) {
 // written by collectors and older builds we do not control; one malformed
 // value must cost its field, never the whole request (#180). Non-string
 // input passes through unchanged (callers and tests hand in shaped objects).
+// Thin wrapper over the shared guard (#252): failure means null.
 function parseJsonOrNull(value) {
-  if (!value) return null;
-  if (typeof value !== 'string') return value;
-  try {
-    return JSON.parse(value);
-  } catch {
-    return null;
-  }
+  return parseJsonColumn(value);
 }
 
 // Unit price is Woolworths-only, and ~6,160 projected `comparative.display`

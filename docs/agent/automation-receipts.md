@@ -33,6 +33,11 @@ the table). The enums come from the scheduler's receipt schema (v1, activated
 `success`, `meaningful-progression`, and `honest-stop`, never `partial` or
 `failed`.
 
+Interactive/ad-hoc waves owe the identical first-line contract — un-fenced,
+exact enums (`failure_class:"none"`, never null), UTC ISO timestamps. When a
+scheduler-mandated prompt requires a fenced block in the final message, the
+receipt FILE still carries the un-fenced line as its first line.
+
 JSON fields:
 
 | Field | Meaning |

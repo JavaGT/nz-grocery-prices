@@ -30,11 +30,6 @@ export function formatRelativeTime(epochMs) {
   return formatDate(new Date(epochMs).toISOString());
 }
 
-export function formatDropPercent(current, regular) {
-  if (regular == null || regular <= 0 || current == null) return null;
-  return Math.round((1 - current / regular) * 100);
-}
-
 export function freshnessLevel(observedAt) {
   if (!observedAt) return 'none';
   const age = Date.now() - (typeof observedAt === 'number' ? observedAt : new Date(observedAt).getTime());

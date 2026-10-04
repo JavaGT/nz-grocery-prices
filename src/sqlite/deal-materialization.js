@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { calculateSales, calculateOngoingSales, RECORD_LOW_MIN_SPAN_DAYS } from '../analytics.js';
 import { fingerprint } from '../archive-records.js';
+import { parseJsonColumn } from './parse-json-column.js';
 
 // Pre-materialization of deal signals (DECISIONLOG 2026-09-06, owner-approved):
 // the rebuild runs the SAME analytics the runtime /api/deals path used, with
@@ -117,15 +118,13 @@ export function queryDealObservations(db, fromMs, toMs) {
 
   const contextByKey = new Map();
   const malformedJson = [];
-  const parseJsonOrUndefined = (value, field, r) => {
-    if (value == null) return undefined;
-    try {
-      return JSON.parse(value);
-    } catch {
-      malformedJson.push(`${field} product_id=${r.product_id} observed_at=${r.observed_at}`);
-      return undefined;
-    }
-  };
+  // Thin wrapper over the shared guard (#252): unlike the read path's
+  // parseJsonOrNull, a parse failure is OBSERVED — it feeds the rebuild's
+  // error summary so a malformed column is countable, not silent.
+  const parseJsonOrUndefined = (value, field, r) => parseJsonColumn(value, {
+    fallback: undefined,
+    onError: () => malformedJson.push(`${field} product_id=${r.product_id} observed_at=${r.observed_at}`),
+  });
   const observations = rows.map(r => {
     contextByKey.set(`${r.product_id}\u0000${r.store_id}`, r.context_id);
     const isAdvertisedDeal = r.price_promo_cents != null && r.price_promo_cents < r.price_regular_cents;

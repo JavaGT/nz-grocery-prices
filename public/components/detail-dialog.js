@@ -1,5 +1,5 @@
 import { el, clear } from '../utils/dom.js';
-import { formatCents, formatDate, formatShortDate, formatDropPercent, retailerLabel, retailerColor as rc } from '../utils/format.js';
+import { formatCents, formatDate, formatShortDate, retailerLabel, retailerColor as rc } from '../utils/format.js';
 
 export function openDetailDialog(offer, api) {
   // Retire any dialog still in the DOM. close() (not bare remove()) so the
@@ -35,34 +35,27 @@ export function openDetailDialog(offer, api) {
   }
   panel.appendChild(meta);
 
-  // Deals dialogs pass `claim` (null when the retailer stated no promotion);
-  // browse/watchlist dialogs do not and keep the legacy rendering.
-  const claimAware = offer.claim !== undefined;
+  // Every surface (deals, browse, watchlist) passes `claim` — null when the
+  // retailer stated no promotion. There is no claim-less rendering (#251).
   const claim = offer.claim || null;
   const priceRow = el('div', { className: 'dialog-price-row' });
   priceRow.appendChild(el('span', { className: 'dialog-price' }, formatCents(offer.currentCents)));
-  if (claimAware) {
-    const claimWas = claim && offer.regularCents != null && offer.regularCents !== offer.currentCents;
-    if (claimWas) {
-      priceRow.appendChild(el('span', { className: 'dialog-was' }, formatCents(offer.regularCents)));
-      const savePct = claim.savePercent;
-      if (savePct != null && savePct > 0) {
-        priceRow.appendChild(el('span', { className: 'dialog-save' }, `Save ${savePct}%`));
-      }
-    } else {
-      // No typed promotion: no was-price, no discount — an em-dash.
-      priceRow.appendChild(el('span', { className: 'dialog-was dialog-was--none' }, '\u2014'));
-    }
-  } else if (offer.regularCents && offer.regularCents !== offer.currentCents) {
+  const claimWas = claim && offer.regularCents != null && offer.regularCents !== offer.currentCents;
+  if (claimWas) {
     priceRow.appendChild(el('span', { className: 'dialog-was' }, formatCents(offer.regularCents)));
-    const drop = formatDropPercent(offer.currentCents, offer.regularCents);
-    if (drop) priceRow.appendChild(el('span', { className: 'dialog-save' }, `Save ${drop}%`));
+    const savePct = claim.savePercent;
+    if (savePct != null && savePct > 0) {
+      priceRow.appendChild(el('span', { className: 'dialog-save' }, `Save ${savePct}%`));
+    }
+  } else {
+    // No typed promotion: no was-price, no discount — an em-dash.
+    priceRow.appendChild(el('span', { className: 'dialog-was dialog-was--none' }, '\u2014'));
   }
   panel.appendChild(priceRow);
 
   // The record verdict: our own 90-day average, labelled as such. Never a
   // struck was-price, never the retailer's claim (#176).
-  if (claimAware && offer.baselineCents != null && offer.baselineCents !== offer.currentCents) {
+  if (offer.baselineCents != null && offer.baselineCents !== offer.currentCents) {
     panel.appendChild(el('div', { className: 'dialog-baseline' },
       `Our 90-day average: ${formatCents(offer.baselineCents)} (computed from observed prices, not a retailer price)`));
   }
@@ -76,19 +69,13 @@ export function openDetailDialog(offer, api) {
       '\u26a0 Flagged for audit \u2014 this discount looks implausible'));
   }
 
-  if (claimAware && claim) {
+  if (claim) {
     // Quote the retailer's typed promotion verbatim, including a MULTIBUY's
     // description/threshold (#177).
     const bits = [claim.type || 'Promotion'];
     if (claim.threshold != null && claim.description) bits.push(claim.description);
     else if (claim.savePercent != null) bits.push(`save ${claim.savePercent}%`);
     panel.appendChild(el('div', { className: 'dialog-promo' }, bits.join(' \u2014 ')));
-  } else if (offer.promotionData) {
-    // Legacy callers may still pass a raw promotion blob.
-    const prom = typeof offer.promotionData === 'string' ? JSON.parse(offer.promotionData) : offer.promotionData;
-    panel.appendChild(el('div', { className: 'dialog-promo' },
-      (prom.type || 'Promotion') + (prom.savePercent ? ` \u2014 save ${prom.savePercent}%` : '')
-    ));
   }
 
   const source = el('div', { className: 'dialog-source' });
@@ -100,11 +87,41 @@ export function openDetailDialog(offer, api) {
   panel.appendChild(source);
 
   if (offer.productId) {
-    const historyBtn = el('button', {
-      className: 'btn btn-outline', style: 'margin-top:16px;width:100%',
+    // The only UI path that creates a watch entry (#248): every surface
+    // (deals, browse, watchlist) opens this dialog with `api` in hand, so
+    // one button here wires the whole Watchtower tier feature.
+    const actions = el('div', { className: 'dialog-actions', style: 'display:flex;gap:8px;margin-top:16px' });
+    const watchBtn = el('button', {
+      className: 'btn btn-primary',
+      style: 'flex:1',
+      onClick: async () => {
+        if (watchBtn.disabled) return;
+        try {
+          await api.addWatch({
+            targetKind: 'product',
+            targetId: offer.productId,
+            label: offer.productName || undefined,
+          });
+          watchBtn.setAttribute('disabled', '');
+          watchBtn.textContent = '\u2713 In your watch list';
+        } catch (err) {
+          // 401 is already surfaced globally (auth:required); anything else
+          // says so inline instead of silently no-opping.
+          if (err?.isAuthError) return;
+          actions.appendChild(el('p', {
+            role: 'status',
+            style: 'color:var(--orange);font-size:13px;margin:8px 0 0;flex-basis:100%',
+          }, 'Couldn\u2019t add \u2014 try again'));
+        }
+      },
+    }, 'Watch price');
+    actions.appendChild(watchBtn);
+    actions.appendChild(el('button', {
+      className: 'btn btn-outline',
+      style: 'flex:1',
       onClick: () => { dialog.close(); loadHistory(offer.productId, api); }
-    }, 'View price history');
-    panel.appendChild(historyBtn);
+    }, 'View price history'));
+    panel.appendChild(actions);
   }
 
   dialog.appendChild(panel);

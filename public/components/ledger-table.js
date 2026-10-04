@@ -34,7 +34,6 @@ function addButton(row, onAdd) {
 
 function createLedgerRow(row, onOpen, onAdd) {
   const tr = el('tr', { className: row.suspect ? 'ledger-row is-flagged' : 'ledger-row' });
-
   const name = el('button', {
     type: 'button',
     className: 'ledger-name',
@@ -73,7 +72,9 @@ function createLedgerRow(row, onOpen, onAdd) {
         : (row.unit?.reason === 'garbage' ? 'Unrankable unit price' : 'No unit price'),
     },
   ));
-  tr.appendChild(cell('ledger-add-cell', addButton(row, onAdd)));
+  // The Add column exists only where basket wiring exists: rendering it
+  // without an onAdd handler promises a dead button (#249).
+  if (onAdd) tr.appendChild(cell('ledger-add-cell', addButton(row, onAdd)));
   return tr;
 }
 
@@ -90,8 +91,8 @@ export function createLedgerTable(rows, { onOpen, onSort, onAdd, sort } = {}) {
     ['Verdict', false, false],
     ['Evidence', false, false],
     ['Unit', true, true],
-    ['Add', false, false],
   ];
+  if (onAdd) columns.push(['Add', false, false]);
   for (const [label, numeric, sortable] of columns) {
     const th = el('th', { scope: 'col', className: numeric ? 'num' : '' });
     if (sortable) {

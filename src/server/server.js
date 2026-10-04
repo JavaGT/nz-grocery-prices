@@ -256,21 +256,24 @@ export class Server {
     const origin = req.headers.origin;
     if (!origin) return;
     if (!this.#server) return;
+    const address = this.#server.address();
+    if (!address || typeof address === 'string') return;
+    let originUrl;
     try {
-      const address = this.#server.address();
-      if (!address || typeof address === 'string') return;
-      const originUrl = new URL(origin);
-      const expectedPort = String(address.port);
-      if (originUrl.hostname !== '127.0.0.1' && originUrl.hostname !== 'localhost' &&
-          originUrl.hostname !== address.address) {
-        throw new StatusError(403, 'CSRF_REJECTED', 'Cross-origin request rejected');
-      }
-      const originPort = originUrl.port || (req.socket?.encrypted ? '443' : '80');
-      if (originPort !== expectedPort) {
-        throw new StatusError(403, 'CSRF_REJECTED', 'Cross-origin request rejected');
-      }
-    } catch (err) {
-      if (err instanceof StatusError) throw err;
+      originUrl = new URL(origin);
+    } catch {
+      // A non-empty Origin we cannot parse is not a pass — the check's
+      // contract is rejection (#253).
+      throw new StatusError(403, 'CSRF_REJECTED', 'Cross-origin request rejected');
+    }
+    const expectedPort = String(address.port);
+    if (originUrl.hostname !== '127.0.0.1' && originUrl.hostname !== 'localhost' &&
+        originUrl.hostname !== address.address) {
+      throw new StatusError(403, 'CSRF_REJECTED', 'Cross-origin request rejected');
+    }
+    const originPort = originUrl.port || (req.socket?.encrypted ? '443' : '80');
+    if (originPort !== expectedPort) {
+      throw new StatusError(403, 'CSRF_REJECTED', 'Cross-origin request rejected');
     }
   }
 

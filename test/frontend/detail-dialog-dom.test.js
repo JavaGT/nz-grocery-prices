@@ -109,6 +109,54 @@ describe('detail-dialog memory (synthetic DOM)', () => {
   });
 });
 
+describe('watch action — the only UI path that creates a watch (#248)', () => {
+  beforeEach(resetFakeDom);
+
+  it('adds the product via api.addWatch and confirms on the button', async () => {
+    const calls = [];
+    const api = {
+      productHistory: async () => historyResponse,
+      addWatch: async (entry) => { calls.push(entry); },
+    };
+    openDetailDialog({ ...OFFER }, api);
+    const dialog = findById(document.body, 'detail-dialog');
+    const btn = findByText(dialog, 'Watch price');
+    assert.ok(btn, 'watch button rendered for a product offer');
+    btn.dispatch('click');
+    await flush();
+    assert.deepEqual(calls, [{
+      targetKind: 'product',
+      targetId: 'paknsave:1',
+      label: 'Test Butter',
+    }]);
+    assert.equal(btn.textContent, '\u2713 In your watch list', 'button confirms the watch');
+    assert.equal(btn.getAttribute('disabled') != null, true, 'confirmed button cannot re-fire');
+  });
+
+  it('a failed add keeps the row honest: visible failure, retry stays possible', async () => {
+    const boom = () => { const e = new Error('500'); throw e; };
+    const api = { productHistory: async () => historyResponse, addWatch: boom };
+    openDetailDialog({ ...OFFER }, api);
+    const dialog = findById(document.body, 'detail-dialog');
+    const btn = findByText(dialog, 'Watch price');
+    btn.dispatch('click');
+    await flush();
+    assert.equal(btn.textContent, 'Watch price', 'no false confirmation');
+    assert.equal(btn.getAttribute('disabled') != null, false);
+    assert.ok(findByText(dialog, 'Couldn\u2019t add'), 'failure message visible');
+  });
+
+  it('a 401 adds no inline message — the global sign-in flow takes over', async () => {
+    const unauthorized = () => { const e = new Error('401'); e.isAuthError = true; throw e; };
+    const api = { productHistory: async () => historyResponse, addWatch: unauthorized };
+    openDetailDialog({ ...OFFER }, api);
+    const dialog = findById(document.body, 'detail-dialog');
+    findByText(dialog, 'Watch price').dispatch('click');
+    await flush();
+    assert.equal(findByText(dialog, 'Couldn\u2019t add'), null);
+  });
+});
+
 describe('history view renders the series the API actually returns (#151)', () => {
   beforeEach(resetFakeDom);
 

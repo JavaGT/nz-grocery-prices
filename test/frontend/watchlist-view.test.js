@@ -86,4 +86,24 @@ describe('watchlist view (#234)', () => {
     assert.equal(text.includes('Shelf'), false);
     assert.ok(text.includes(EM) || text.includes('Missing from record'));
   });
+
+  it('renders no Add column — the watchlist has no basket wiring to promise (#249)', async () => {
+    const c = document.createElement('div');
+    const entries = [{
+      id: 7,
+      label: 'Anchor Milk',
+      created_at: '2026-09-02T00:00:00Z',
+      target_kind: 'product',
+      target_id: 'woolworths:1',
+      evidence: EVIDENCE,
+    }];
+    renderWatchlist(c, { watchlist: async () => entries, removeWatch: async () => {} });
+    await flush();
+
+    assert.equal(buttons(c, '+ Add').length, 0, 'no dead add button on watchlist rows');
+    assert.equal(buttons(c, 'No price').length, 0, 'no disabled no-price button either');
+    const headers = [];
+    walk(c, n => { if (n.tagName === 'TH') headers.push(textOf(n)); });
+    assert.equal(headers.includes('Add'), false, 'the header column is gone too');
+  });
 });

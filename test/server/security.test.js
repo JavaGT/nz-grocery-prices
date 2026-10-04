@@ -155,6 +155,28 @@ describe('security audit regression', () => {
         await srv.close();
       }
     });
+
+    it('rejects mutating request with an unparseable Origin header (#253)', async () => {
+      const srv = await createTestServer({ records: [] });
+      try {
+        const { baseUrl } = srv;
+        const { sid } = await registerAndLogin(baseUrl, 'csrfjunk', 'password123');
+        const res = await fetchJson(`${baseUrl}/api/watch-list`, {
+          method: 'POST',
+          headers: {
+            cookie: `sid=${sid}`,
+            'content-type': 'application/json',
+            // `new URL('not-a-url')` throws; the guard must reject, not pass.
+            origin: 'not-a-url',
+          },
+          body: JSON.stringify({ targetKind: 'product', targetId: 'paknsave:test', label: 'Test' }),
+        });
+        assert.equal(res.status, 403);
+        assert.equal(res.body.error.code, 'CSRF_REJECTED');
+      } finally {
+        await srv.close();
+      }
+    });
   });
 
   describe('cookie security', () => {

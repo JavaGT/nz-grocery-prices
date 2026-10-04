@@ -90,8 +90,8 @@ export function createProductCard(offer, opts = {}) {
         className: 'pc-was',
         title: "The retailer's own regular price for this observation",
       }, formatCents(offer.regularCents)));
-      // Quote the retailer's own savePercent verbatim; never re-derive it.
-      const claimSavePct = claim.savePercent != null ? Math.round(claim.savePercent) : null;
+      // Quote the retailer's own savePercent verbatim; never re-derive or round it.
+      const claimSavePct = claim.savePercent;
       if (claimSavePct != null && claimSavePct > 0) {
         priceBox.appendChild(el('span', { className: 'pc-save' }, `\u2212${claimSavePct}%`));
       }

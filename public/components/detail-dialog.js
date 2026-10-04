@@ -45,7 +45,7 @@ export function openDetailDialog(offer, api) {
     const claimWas = claim && offer.regularCents != null && offer.regularCents !== offer.currentCents;
     if (claimWas) {
       priceRow.appendChild(el('span', { className: 'dialog-was' }, formatCents(offer.regularCents)));
-      const savePct = claim.savePercent != null ? Math.round(claim.savePercent) : null;
+      const savePct = claim.savePercent;
       if (savePct != null && savePct > 0) {
         priceRow.appendChild(el('span', { className: 'dialog-save' }, `Save ${savePct}%`));
       }
@@ -277,27 +277,27 @@ function renderSparkline(container, points) {
   for (let i = 0; i <= nY; i++) {
     const v = yLo + (i / nY) * (yHi - yLo);
     const yy = sy(v);
-    svg += `<line x1="${pad.left}" y1="${yy}" x2="${pad.left+iw}" y2="${yy}" stroke="#e3e5df" stroke-dasharray="3,3"/>`;
-    svg += `<text x="${pad.left-6}" y="${yy+4}" text-anchor="end" font-size="11" fill="#637168">${formatCents(Math.round(v))}</text>`;
+    svg += `<line x1="${pad.left}" y1="${yy}" x2="${pad.left+iw}" y2="${yy}" style="stroke:var(--line)" stroke-dasharray="3,3"/>`;
+    svg += `<text x="${pad.left-6}" y="${yy+4}" text-anchor="end" font-size="11" style="fill:var(--muted)">${formatCents(Math.round(v))}</text>`;
   }
 
   const nX = Math.min(sorted.length - 1, 5);
   for (let i = 0; i <= nX; i++) {
     const idx = Math.round((i / nX) * (sorted.length - 1));
     const xx = sx(times[idx]);
-    svg += `<text x="${xx}" y="${pad.top+ih+18}" text-anchor="middle" font-size="10" fill="#637168">${formatShortDate(sorted[idx].at)}</text>`;
+    svg += `<text x="${xx}" y="${pad.top+ih+18}" text-anchor="middle" font-size="10" style="fill:var(--muted)">${formatShortDate(sorted[idx].at)}</text>`;
   }
 
   const pts = sorted.map(p => `${sx(new Date(p.at).getTime())},${sy(p.cents)}`).join(' ');
-  svg += `<polygon points="${pad.left},${pad.top+ih} ${pts} ${pad.left+iw},${pad.top+ih}" fill="rgba(7,95,59,0.08)"/>`;
-  svg += `<polyline points="${pts}" fill="none" stroke="#075f3b" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
+  svg += `<polygon points="${pad.left},${pad.top+ih} ${pts} ${pad.left+iw},${pad.top+ih}" style="fill:color-mix(in srgb, var(--verified) 10%, transparent)"/>`;
+  svg += `<polyline points="${pts}" fill="none" style="stroke:var(--verified)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
 
   const step = Math.max(1, Math.floor(sorted.length / 15));
   sorted.forEach((p, i) => {
     if (i % step !== 0 && i !== sorted.length - 1) return;
     const cx = sx(new Date(p.at).getTime());
     const cy = sy(p.cents);
-    svg += `<circle cx="${cx}" cy="${cy}" r="3" fill="#075f3b" stroke="#fff" stroke-width="1.5"/>`;
+    svg += `<circle cx="${cx}" cy="${cy}" r="3" style="fill:var(--verified); stroke:var(--card)" stroke-width="1.5"/>`;
   });
 
   svg += '</svg>';

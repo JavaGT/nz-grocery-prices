@@ -27,7 +27,8 @@ function createLedgerRow(row, onOpen) {
   tr.appendChild(claim);
 
   const verdictClass = ['ledger-verdict'];
-  if (row.verdict === 'insufficient_data' || row.verdict === 'no_discount') verdictClass.push('is-uncertain');
+  if (row.verdict === 'insufficient_data') verdictClass.push('is-uncertain');
+  if (row.verdict === 'no_discount') verdictClass.push('is-neutral');
   if (row.verdict === 'history_drop' || row.verdict === 'observed_record_low') verdictClass.push('is-verified');
   const verdict = el('td', { className: verdictClass.join(' ') });
   verdict.appendChild(el('span', { className: 'ledger-glyph', 'aria-hidden': 'true' }, row.verdictGlyph));

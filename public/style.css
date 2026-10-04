@@ -783,6 +783,9 @@ input:focus-visible, select:focus-visible { outline: 2px solid var(--green); out
 .ledger-glyph { font-family: var(--font-figure); }
 .ledger-verdict.is-verified { color: var(--verified); }
 .ledger-verdict.is-uncertain { color: var(--amber); }
+/* 'No discount' is a determined verdict, not an uncertain one: muted ink,
+   not the stale/uncertain amber. */
+.ledger-verdict.is-neutral { color: var(--muted); }
 .ledger-flag { color: var(--berry); font-weight: 700; }
 .ledger-evidence.is-stale,
 .ledger-evidence.is-old,

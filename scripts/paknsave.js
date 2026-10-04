@@ -67,8 +67,8 @@ function printHelp() {
   ${executable} sales [--file data/prices.jsonl] [--drop 20] [--samples 2]
 
 Store can be a UUID or an unambiguous name such as "Royal Oak".
-Use archive --all-stores to collect every ${retailerName} store (one specials
-snapshot per store, ~1s delay between stores by default).`);
+Use archive --all-stores to collect every ${retailerName} store (offer
+revisions only, ~1s delay between stores by default).`);
 }
 
 function summarize(observation) {
@@ -125,8 +125,7 @@ if (command === "help" || command === "--help" || command === "-h") {
     delayMs,
     collectForStore: (store) =>
       client.collectDeals({ storeId: store.id, store, maxPages }),
-    record: (observations) =>
-      archive.record(observations, { snapshotScope: "specials" }),
+    record: (observations) => archive.record(observations),
   });
   const summary = summarizeStoreResults(results);
   console.log(
@@ -178,9 +177,7 @@ if (command === "help" || command === "--help" || command === "-h") {
   if (command === "archive" || command === "track") {
     const file = option("--file", "data/prices.jsonl");
     const archive = new PriceArchive(new JsonlObservationRepository(file));
-    const added = await archive.record(observations, {
-      ...(command === "archive" ? { snapshotScope: "specials" } : {}),
-    });
+    const added = await archive.record(observations);
     console.log(
       JSON.stringify({ store: store.name, fetched: observations.length, added, file }, null, 2),
     );

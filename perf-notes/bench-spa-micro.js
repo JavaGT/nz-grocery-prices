@@ -122,7 +122,7 @@ bench('aenc: parseAcceptEncoding', () => parseAcceptEncoding('gzip, deflate, br'
   bench('json: stringify 42-product payload', () => JSON.stringify(payload));
 }
 
-// --- route matching cost (20 routes, current double-pass) ---
+// --- route matching cost (19 routes, current double-pass) ---
 {
   const routes = [
     ['GET', /^\/api\/health$/], ['GET', /^\/api\/products$/], ['GET', /^\/api\/products\/([^/]+)$/],
@@ -133,7 +133,6 @@ bench('aenc: parseAcceptEncoding', () => parseAcceptEncoding('gzip, deflate, br'
     ['GET', /^\/api\/preferred-stores$/], ['POST', /^\/api\/preferred-stores$/],
     ['DELETE', /^\/api\/preferred-stores\/([^/]+)$/], ['GET', /^\/api\/saved-searches$/],
     ['POST', /^\/api\/saved-searches$/], ['DELETE', /^\/api\/saved-searches\/([^/]+)$/],
-    ['GET', /^\/api\/new-products$/],
   ];
   const pathname = '/api/products/paknsave:283248';
   bench('routes: current double-pass (allowed set + match)', () => {

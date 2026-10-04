@@ -71,9 +71,7 @@ if (command === "help" || command === "--help" || command === "-h") {
   if (["archive", "track"].includes(command)) {
     const file = option("--file", "data/prices.jsonl");
     const archive = new PriceArchive(new JsonlObservationRepository(file));
-    const added = await archive.record(observations, {
-      ...(command === "archive" ? { snapshotScope: "specials" } : {}),
-    });
+    const added = await archive.record(observations);
     console.log(JSON.stringify({ store: client.getStore(), fetched: observations.length, added, file }, null, 2));
   } else if (command === "feed") {
     console.log(JSON.stringify({

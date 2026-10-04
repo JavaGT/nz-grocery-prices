@@ -56,15 +56,6 @@ CREATE TABLE IF NOT EXISTS watch_list_entries (
 );
 CREATE INDEX IF NOT EXISTS idx_wle_user ON watch_list_entries(user_id);
 
-CREATE TABLE IF NOT EXISTS new_product_notices (
-  id            INTEGER PRIMARY KEY AUTOINCREMENT,
-  product_id    TEXT NOT NULL,
-  retailer_id   TEXT NOT NULL,
-  first_seen_at INTEGER NOT NULL,
-  notified      INTEGER NOT NULL DEFAULT 0,
-  UNIQUE(product_id, retailer_id)
-);
-
 CREATE TABLE IF NOT EXISTS rate_limit (
   bucket_key    TEXT NOT NULL,
   window_start  INTEGER NOT NULL,

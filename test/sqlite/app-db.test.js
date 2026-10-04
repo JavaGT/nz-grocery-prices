@@ -24,7 +24,7 @@ describe('AppDatabase', () => {
       assert.ok(tables.includes('user_store_preferences'));
       assert.ok(tables.includes('saved_searches'));
       assert.ok(tables.includes('watch_list_entries'));
-      assert.ok(tables.includes('new_product_notices'));
+      assert.ok(!tables.includes('new_product_notices'), 'new_product_notices stays deleted (#244)');
       assert.ok(tables.includes('rate_limit'));
       assert.ok(tables.includes('product_match_pairs'));
       assert.ok(tables.includes('schema_migrations'));
@@ -289,27 +289,6 @@ describe('AppDatabase', () => {
       const userB = db.createUser('Bob', 'hash:b');
       db.createSavedSearch(userA.id, 'A Search', 'test', null, null, 'h1');
       assert.equal(db.getSavedSearches(userB.id).length, 0);
-    } finally {
-      db.close();
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
-
-  it('new product notices: get and mark notified', () => {
-    const { db, dir } = setup();
-    try {
-      db.db.prepare(
-        'INSERT INTO new_product_notices (product_id, retailer_id, first_seen_at) VALUES (?, ?, ?)'
-      ).run('prod:1', 'retailer1', 1000);
-      db.db.prepare(
-        'INSERT INTO new_product_notices (product_id, retailer_id, first_seen_at) VALUES (?, ?, ?)'
-      ).run('prod:2', 'retailer2', 2000);
-
-      const notices = db.getNewProductNotices();
-      assert.equal(notices.length, 2);
-
-      db.markAllNotified();
-      assert.equal(db.getNewProductNotices().length, 0);
     } finally {
       db.close();
       rmSync(dir, { recursive: true, force: true });

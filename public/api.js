@@ -162,8 +162,6 @@ export const api = {
   saveSearch(data) { return request('/api/saved-searches', { method: 'POST', body: data }); },
   deleteSearch(id) { return request(`/api/saved-searches/${encodeURIComponent(id)}`, { method: 'DELETE' }); },
 
-  newProducts() { return request('/api/new-products'); },
-
   register(data) { return request('/api/auth/register', { method: 'POST', body: data }); },
   login(data) { return request('/api/auth/login', { method: 'POST', body: data }); },
   logout() { return request('/api/auth/logout', { method: 'POST' }); },

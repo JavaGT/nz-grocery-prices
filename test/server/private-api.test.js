@@ -290,7 +290,6 @@ describe('private API', () => {
           { method: 'POST', path: '/api/preferred-stores', body: {} },
           { method: 'GET', path: '/api/saved-searches' },
           { method: 'POST', path: '/api/saved-searches', body: {} },
-          { method: 'GET', path: '/api/new-products' },
         ];
         for (const ep of endpoints) {
           const res = await fetchJson(`${baseUrl}${ep.path}`, {
@@ -733,18 +732,17 @@ describe('private API', () => {
   });
 
   describe('new products', () => {
-    it('returns empty array when no new products', async () => {
+    it('GET /api/new-products is not registered (#244)', async () => {
       const srv = await createTestServer({ records: [] });
       try {
         const { baseUrl } = srv;
+        const anon = await fetchJson(`${baseUrl}/api/new-products`);
+        assert.equal(anon.status, 404);
         const { sid } = await registerAndLogin(baseUrl, 'newuser1', 'password123');
-        const res = await fetchJson(`${baseUrl}/api/new-products`, {
+        const authed = await fetchJson(`${baseUrl}/api/new-products`, {
           headers: authHeaders(sid),
         });
-        assert.equal(res.status, 200);
-        assert.ok(Array.isArray(res.body.products));
-        assert.equal(res.body.products.length, 0);
-        assert.ok(res.body.lastCheckedAt);
+        assert.equal(authed.status, 404);
       } finally {
         await srv.close();
       }

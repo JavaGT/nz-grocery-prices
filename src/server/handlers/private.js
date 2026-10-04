@@ -247,20 +247,6 @@ export function createPrivateHandlers({ auth, appDb, clock }) {
     return {};
   }
 
-  async function getNewProducts(ctx) {
-    const user = await requireUser(ctx);
-    const notices = appDb.getNewProductNotices();
-    const products = notices.map(n => ({
-      id: n.id,
-      productId: n.product_id,
-      retailerId: n.retailer_id,
-      firstSeenAt: n.first_seen_at,
-    }));
-    const lastCheckedAt = new Date(clock()).toISOString();
-    appDb.markAllNotified();
-    return { products, lastCheckedAt };
-  }
-
   return {
     register,
     login,
@@ -274,6 +260,5 @@ export function createPrivateHandlers({ auth, appDb, clock }) {
     getSavedSearches,
     createSavedSearch,
     deleteSavedSearch,
-    getNewProducts,
   };
 }

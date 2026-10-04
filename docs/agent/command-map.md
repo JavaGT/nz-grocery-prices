@@ -67,6 +67,21 @@ v1 whole-observation records are refused everywhere in the hot path:
 - Projection rebuild → refusal before publishing (mixed or v1-only).
 - The only converter is `scripts/migrate-v1-archive.js`.
 
+## Archive query CLI
+
+`npm run prices` (`scripts/grocery-prices.js`) keeps `history <product-id>`
+and `product <product-id>`. Both read `data/prices.jsonl` unless `--file`
+selects another archive. The in-memory deal-feed subcommands `feed`,
+`ongoing`, and `stats` are retired (#245) — the app serves deal signals from
+the projection, not this CLI. Do not reintroduce an all-time-low claim here.
+
+Manual collector `archive` commands (`paknsave`, `newworld`, `freshchoice`,
+`woolworths`, `warehouse`) record offer revisions only. They no longer pass
+`snapshotScope: "specials"`. Decode, insert, and query support for existing
+listing snapshots stays in `src/repository.js`, `src/archive-index.js`, and
+`src/sqlite/projection-repository.js` until `data/prices.jsonl` is confirmed
+snapshot-free.
+
 ## Collectors (live network — do not run casually)
 
 | Task | Command | Footgun |

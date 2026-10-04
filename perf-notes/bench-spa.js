@@ -121,7 +121,6 @@ const endpoints = [
   ['/api/watch-list', { cookie }],
   ['/api/preferred-stores', { cookie }],
   ['/api/saved-searches', { cookie }],
-  ['/api/new-products', { cookie }],
 ];
 for (const [p, opts] of endpoints) {
   const r = await bench(p, opts);

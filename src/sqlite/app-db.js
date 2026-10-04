@@ -166,18 +166,6 @@ export class AppDatabase {
     ).run(searchId);
   }
 
-  getNewProductNotices() {
-    return this.db.prepare(
-      'SELECT * FROM new_product_notices WHERE notified = 0 ORDER BY first_seen_at DESC'
-    ).all();
-  }
-
-  markAllNotified() {
-    this.db.prepare(
-      'UPDATE new_product_notices SET notified = 1 WHERE notified = 0'
-    ).run();
-  }
-
   // ---- Product Matching ----
 
   getMatchPairs(options = {}) {

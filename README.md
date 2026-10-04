@@ -148,7 +148,7 @@ npm run freshchoice -- search butter --pages 1
 npm run warehouse -- deals --pages 1
 ```
 
-Archive the complete advertised-specials snapshot for each retailer:
+Archive advertised specials as offer revisions for each retailer:
 
 ```sh
 npm run paknsave -- archive "Royal Oak"
@@ -158,7 +158,7 @@ npm run freshchoice -- archive
 npm run warehouse -- archive
 ```
 
-The default archive is `data/prices.jsonl`. It is a change-only, append-only JSONL archive: a product revision is stored once by content hash, prices are stored as product/store offers, and each daily archive records only a compact special-listing delta for each store. An unchanged daily run therefore adds just one snapshot record per collected store, rather than duplicating the whole catalogue. Use `--file path/to/prices.jsonl` to select another archive.
+The default archive is `data/prices.jsonl`. It is a change-only, append-only JSONL archive: a product revision is stored once by content hash, and prices are stored as product/store offer revisions. Manual collector `archive` commands record offer revisions only — they no longer write a special-listing snapshot. Existing snapshot records in an archive stay readable. Use `--file path/to/prices.jsonl` to select another archive.
 
 The normalized shape is designed for one product to have offers at every collected supermarket store:
 
@@ -167,11 +167,12 @@ The normalized shape is designed for one product to have offers at every collect
 | Product revision | `productId` + SHA-256 hash | Name, brand, image, size, description, GTIN and other product metadata |
 | Store revision | `storeId` + SHA-256 hash | Store identity and price scope |
 | Offer revision | `productId` + `storeId` | Price, promotion and source data |
-| Special snapshot | `scope` + `storeId` + time | Added/removed offer IDs proving what remains on special |
+| Special snapshot (historical; no longer written by manual collectors) | `scope` + `storeId` + time | Added/removed offer IDs from older listing snapshots |
 
-This keeps metadata and prices independently historical. Inspect all known versions of a product—including changed images and descriptions—with:
+This keeps metadata and prices independently historical. Inspect observed price history, or all known versions of a product—including changed images and descriptions—with:
 
 ```sh
+npm run prices -- history foodstuffs:5226969-ea-000
 npm run prices -- product foodstuffs:5226969-ea-000
 ```
 
@@ -186,45 +187,9 @@ npm run freshchoice -- track "chicken breast"
 npm run warehouse -- track coffee
 ```
 
-## Sale intelligence and agent feed
+`npm run prices` no longer serves `feed`, `ongoing`, or `stats`. Deal signals come from the projection (`/api/deals`), not that CLI.
 
-Current advertised promotions work from the first snapshot:
-
-```sh
-npm run prices -- ongoing
-npm run prices -- ongoing --retailer paknsave
-```
-
-The combined feed contains two deliberately separate lists:
-
-- `ongoingSales`: current advertised promotions, with the regular price and advertised saving when known.
-- `sales`: history-backed drops from the recent average, including strict new all-time lows.
-
-```sh
-npm run prices -- feed --drop 20 --baseline-days 90 --samples 4
-```
-
-Restrict either command to favourites by repeating `--product`, or keep IDs in a JSON file:
-
-```json
-{
-  "productIds": [
-    "foodstuffs:5226969-ea-000",
-    "woolworths:272665"
-  ]
-}
-```
-
-```sh
-npm run prices -- feed --favorites favourites.json --drop 15
-npm run prices -- history foodstuffs:5226969-ea-000
-npm run prices -- product foodstuffs:5226969-ea-000
-npm run prices -- stats
-```
-
-Product IDs are printed by retailer `search` and `deals` commands. A history signal needs at least the configured number of earlier snapshots; until then, `sales` is correctly empty while `ongoingSales` remains useful.
-
-For a simple local schedule, archive once each morning and generate a feed afterward. Keep request rates modest: these are public but undocumented retailer endpoints and page structures.
+Product IDs are printed by retailer `search` and `deals` commands. Keep request rates modest: these are public but undocumented retailer endpoints and page structures.
 
 ## Daily archive on the collector machine
 

@@ -362,16 +362,6 @@ CREATE TABLE IF NOT EXISTS watch_list_entries (
 );
 CREATE INDEX IF NOT EXISTS idx_wle_user ON watch_list_entries(user_id);
 
--- Newly observed products (for "new products" discovery)
-CREATE TABLE IF NOT EXISTS new_product_notices (
-  id            INTEGER PRIMARY KEY AUTOINCREMENT,
-  product_id    TEXT NOT NULL,
-  retailer_id   TEXT NOT NULL,
-  first_seen_at INTEGER NOT NULL,
-  notified      INTEGER NOT NULL DEFAULT 0,  -- 0 = unseen by user
-  UNIQUE(product_id, retailer_id)
-);
-
 -- Rate limiting counters
 CREATE TABLE IF NOT EXISTS rate_limit (
   bucket_key    TEXT NOT NULL,           -- 'ip:<addr>' or 'session:<sid>'
@@ -545,11 +535,6 @@ Create saved search. Body: `{ name, queryText, retailerFilter?, categoryFilter? 
 Delete a saved search.
 - MUST return 404 if not found or not owned by user [MUST-16a]
 
-#### `GET /api/new-products` [MUST-17]
-Products first seen since last visit, optionally filtered by preferred stores.
-- Response: `{ products: [...], lastCheckedAt: string }`
-- Clears the "new" flag for the user on successful fetch
-
 ### 4.3 Feed prioritization
 
 The global feed (`GET /api/deals`) prioritizes:
@@ -573,7 +558,6 @@ Each tier is sorted by discount magnitude descending. The UI renders tiers with 
 | Search results | "No products found for '{query}'" | Single product row (no table header) | Paginated table | "Search unavailable" | N/A |
 | Watch list | "Your watch list is empty — search and add products" | Single entry with deal status | Ordered list by priority | "Could not load watch list" | Stale indicator per entry |
 | Saved searches | "No saved searches yet" | Single search with results count | List of saved searches | "Could not load searches" | N/A |
-| New products | "No new products found" | Single new product card | Grid of new products | "Could not check for new products" | N/A |
 
 ### 5.2 Image fallback chain
 
@@ -823,7 +807,6 @@ Every MUST below has adjacent MUST NOT and/or SHOULD NOT constraints.
 - [ ] Product detail shows cross-retailer offers
 - [ ] Product history with sparkline
 - [ ] Saved searches: CRUD + list by user
-- [ ] New products: detected and served per user
 - [ ] Price context labels on every price display
 
 ### Phase 5: Matching pilot
@@ -926,7 +909,7 @@ As documented in `HANDOFF.md`:
 
 ### Worker 5: Price-minder Features
 1. Feed prioritization (watch-list + preferred stores) in `src/app/api/public.js`
-2. Saved searches CRUD + new-products detection in `src/app/api/private.js`
+2. Saved searches CRUD in `src/app/api/private.js`
 3. All empty/single/multi/error/stale UI states in SPA
 4. Image fallback with branded placeholders
 5. Product comparison/detail view enhancements
@@ -986,7 +969,6 @@ As documented in `HANDOFF.md`:
 | MUST-14 | `GET /api/saved-searches` | — | §4.2 |
 | MUST-15 | `POST /api/saved-searches` | MUST-15a: dedup; MUST-15b: reject empty name/query; MUST-15c: reject >100 chars | §4.2 |
 | MUST-16 | `DELETE /api/saved-searches/:id` | MUST-16a: 404 if not owned | §4.2 |
-| MUST-17 | `GET /api/new-products` | — | §4.2 |
 | MUST-18 | AbortSignal timeouts | MUST-18a: NOT retry on timeout without opt-in | §6.2 |
 | MUST-19 | fetchWithRetry helper | MUST-19a: NOT retry non-GET; MUST-19b: NOT retry aborted | §6.3 |
 | MUST-20 | Atomic archive | MUST-20a: NOT leave partial archive; MUST-20b: NOT skip validation | §6.5 |

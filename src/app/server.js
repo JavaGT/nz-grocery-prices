@@ -339,7 +339,6 @@ function createAppServer() {
   server.get('/api/saved-searches', privateHandlers.getSavedSearches);
   server.post('/api/saved-searches', privateHandlers.createSavedSearch);
   server.delete('/api/saved-searches/:searchId', privateHandlers.deleteSavedSearch);
-  server.get('/api/new-products', privateHandlers.getNewProducts);
 
   server.setFallback(createStaticFallback(publicDir, console, { immutableAssets }));
   console.log(`[server] static assets: ${publicDir === distDir ? 'public-dist (immutable, content-hashed)' : 'public (dev mode)'}`);

@@ -150,7 +150,7 @@ describe('schema migrations', () => {
       assert.ok(tables.includes('user_store_preferences'));
       assert.ok(tables.includes('saved_searches'));
       assert.ok(tables.includes('watch_list_entries'));
-      assert.ok(tables.includes('new_product_notices'));
+      assert.ok(!tables.includes('new_product_notices'), 'new_product_notices stays deleted (#244)');
       assert.ok(tables.includes('rate_limit'));
       assert.ok(tables.includes('product_match_pairs'));
       const applied = getAppliedMigrations(db);

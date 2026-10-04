@@ -704,7 +704,8 @@ input:focus-visible, select:focus-visible { outline: 2px solid var(--green); out
 .td-unit,
 .watchlist-price,
 .ledger-figure,
-.ledger-was {
+.ledger-was,
+.basket-figure {
   font-family: var(--font-figure);
   font-variant-numeric: tabular-nums;
   font-feature-settings: "tnum" 1;
@@ -792,6 +793,113 @@ input:focus-visible, select:focus-visible { outline: 2px solid var(--green); out
 .ledger-evidence.is-none { color: var(--amber); }
 .ledger-unit.is-unrankable { color: var(--muted); font-style: italic; }
 .ledger-row.is-flagged { box-shadow: inset 3px 0 0 var(--berry); }
+.ledger-add {
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+  background: var(--card);
+  color: var(--ink);
+  border: 1px solid var(--ink);
+  border-radius: 999px;
+  padding: 4px 8px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.ledger-add:disabled,
+.ledger-add[disabled] {
+  color: var(--muted);
+  border-color: var(--line);
+  background: var(--paper);
+  cursor: not-allowed;
+}
+.ledger td.ledger-add-cell { text-align: right; }
+
+/* Basket is a mode on the Ledger, not a second surface. */
+.basket-slot:empty { display: none; }
+.basket-strip {
+  margin: -8px 0 16px;
+  padding: 12px 14px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-top: 2px solid var(--ink);
+  max-height: 280px;
+  overflow: auto;
+}
+.basket-strip-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px 16px;
+  margin-bottom: 8px;
+}
+.basket-heading {
+  font-family: var(--font-display);
+  font-size: 22px;
+  margin: 0;
+}
+.basket-store { font-weight: 700; }
+.basket-store::before {
+  content: 'Store · ';
+  font-weight: 650;
+  color: var(--muted);
+}
+.basket-store-select {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  padding: 6px 10px;
+  font: inherit;
+  color: var(--ink);
+  background: var(--paper);
+  min-height: 36px;
+}
+.basket-lines { width: 100%; border-collapse: collapse; margin: 8px 0; }
+.basket-lines td {
+  border-bottom: 1px solid var(--line);
+  padding: 6px 8px;
+  vertical-align: baseline;
+}
+.basket-line-total { text-align: right; }
+.basket-stepper { display: inline-flex; align-items: center; gap: 4px; }
+.basket-step {
+  font: inherit;
+  font-weight: 700;
+  min-width: 28px;
+  min-height: 28px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  color: var(--ink);
+  cursor: pointer;
+}
+.basket-qty { min-width: 1.5em; text-align: center; }
+.basket-remove {
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  background: none;
+  border: 0;
+  color: var(--ink);
+  cursor: pointer;
+  text-decoration: underline;
+}
+.basket-total-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  border-top: 2px solid var(--ink);
+  padding-top: 8px;
+  margin-top: 4px;
+}
+.basket-total { font-size: 18px; font-weight: 700; }
+.basket-confirm {
+  background: var(--amber-wash);
+  color: var(--ink);
+  padding: 8px 10px;
+  margin: 8px 0 0;
+}
+.basket-confirm-actions { display: flex; gap: 8px; margin: 8px 0; }
 
 /* Reduced motion */
 @media (prefers-reduced-motion: reduce) {

@@ -7,7 +7,29 @@ function cell(className, child, attrs = {}) {
   return el('td', { className, ...attrs }, child);
 }
 
-function createLedgerRow(row, onOpen) {
+function addButton(row, onAdd) {
+  const label = `Add ${row.name || 'product'} to basket`;
+  const attrs = {
+    type: 'button',
+    className: 'ledger-add',
+    'aria-label': label,
+  };
+  if (row.payCents == null) {
+    attrs.disabled = '';
+    attrs['aria-disabled'] = 'true';
+    attrs.title = 'No pay price \u2014 cannot add to basket';
+  } else {
+    attrs.title = 'Add at the shown pay price';
+    attrs.onClick = (e) => {
+      e?.preventDefault?.();
+      e?.stopPropagation?.();
+      onAdd?.(row);
+    };
+  }
+  return el('button', attrs, '+ Add');
+}
+
+function createLedgerRow(row, onOpen, onAdd) {
   const tr = el('tr', { className: row.suspect ? 'ledger-row is-flagged' : 'ledger-row' });
 
   const name = el('button', {
@@ -48,12 +70,13 @@ function createLedgerRow(row, onOpen) {
         : (row.unit?.reason === 'garbage' ? 'Unrankable unit price' : 'No unit price'),
     },
   ));
+  tr.appendChild(cell('ledger-add-cell', addButton(row, onAdd)));
   return tr;
 }
 
 // Ruled listing. `rows` are productToLedgerRow models. Unit is the only
 // client sort: it reorders the loaded set and pins unrankable rows below.
-export function createLedgerTable(rows, { onOpen, onSort, sort } = {}) {
+export function createLedgerTable(rows, { onOpen, onSort, onAdd, sort } = {}) {
   const table = el('table', { className: 'ledger', 'aria-label': 'Product ledger' });
   const head = el('tr');
   const columns = [
@@ -64,6 +87,7 @@ export function createLedgerTable(rows, { onOpen, onSort, sort } = {}) {
     ['Verdict', false, false],
     ['Evidence', false, false],
     ['Unit', true, true],
+    ['Add', false, false],
   ];
   for (const [label, numeric, sortable] of columns) {
     const th = el('th', { scope: 'col', className: numeric ? 'num' : '' });
@@ -83,7 +107,7 @@ export function createLedgerTable(rows, { onOpen, onSort, sort } = {}) {
   }
   table.appendChild(el('thead', {}, head));
   const body = el('tbody');
-  for (const row of rows) body.appendChild(createLedgerRow(row, onOpen));
+  for (const row of rows) body.appendChild(createLedgerRow(row, onOpen, onAdd));
   table.appendChild(body);
   return table;
 }

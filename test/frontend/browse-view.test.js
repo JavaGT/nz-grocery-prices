@@ -1,7 +1,7 @@
 import { describe, it, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { installFakeDom, resetFakeDom, findByText, walk, flush } from './fake-dom.js';
+import { installFakeDom, resetFakeDom, findByText, textOf, walk, flush } from './fake-dom.js';
 
 installFakeDom();
 // renderBrowse writes facet state back to the URL on every render; router
@@ -234,5 +234,42 @@ describe('browse arrangement (#230: Ledger default, Market toggle)', () => {
     await flush();
     assert.equal(findTag(c, 'TABLE'), null);
     assert.ok(findClass(c, 'product-card'));
+  });
+});
+
+describe('browse basket toggle (#231: mode on the Ledger, not a nav item)', () => {
+  beforeEach(resetFakeDom);
+
+  it('places a Basket toggle beside the arrangement toggle and does not route to it', async () => {
+    const urls = [];
+    globalThis.history.replaceState = (_state, _title, url) => { urls.push(String(url)); };
+    const c = document.createElement('div');
+    renderBrowse(c, { products: () => Promise.resolve(listingPage(1)) }, {});
+    await flush();
+
+    const header = findClass(c, 'browse-header');
+    const arrange = findClass(header, 'arrange-toggle');
+    const toggle = findClass(header, 'basket-toggle');
+    assert.ok(arrange);
+    assert.ok(toggle, 'Basket toggle is in the browse header');
+    assert.equal(toggle.tagName, 'BUTTON');
+    assert.match(textOf(toggle), /Basket/);
+    assert.equal(toggle.parentNode, header);
+    assert.notEqual(toggle.parentNode, arrange, 'beside the arrange toggle, not a third arrangement');
+    const arrangeLabels = arrange.children.filter(n => n.tagName === 'BUTTON').map(n => textOf(n));
+    assert.deepEqual(arrangeLabels, ['Ledger', 'Market']);
+
+    let basketLink = null;
+    walk(c, n => {
+      const href = n.getAttribute?.('href') || '';
+      if (n.tagName === 'A' && /basket/i.test(href)) basketLink = n;
+    });
+    assert.equal(basketLink, null, 'basket is not a nav destination in the rendered header');
+
+    toggle.dispatch('click');
+    assert.equal(toggle.getAttribute('aria-pressed'), 'true');
+    assert.ok(findClass(c, 'basket-strip'), 'toggle reveals the panel');
+    assert.ok(urls.length > 0);
+    assert.ok(urls.every(url => url.startsWith('#browse') && !url.includes('basket')));
   });
 });

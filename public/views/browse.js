@@ -1,6 +1,9 @@
 import { el, clear } from '../utils/dom.js';
+import { retailerLabel } from '../utils/format.js';
 import { createProductCard, createSkeletonCard, createEmptyState, createErrorState, signalLabel } from '../components/card.js';
 import { createLedgerTable } from '../components/ledger-table.js';
+import { createBasketStrip, basketStoreChoices } from '../components/basket.js';
+import { createBasketStore } from '../utils/basket-store.js';
 import { openDetailDialog } from '../components/detail-dialog.js';
 import { orderLedgerRows, productToLedgerRow } from './ledger.js';
 
@@ -59,7 +62,15 @@ export function renderBrowse(container, api, params) {
   let resultsInfo;
   let gridWrap;
   let footer;
+  let basketBtn;
+  let basketSlot;
   let debounceTimer;
+  // Basket is client state on this view, not a route and not a hash param.
+  // One store instance for the life of the view so a failed load does not
+  // drop lines when the chrome is rebuilt.
+  const basket = createBasketStore();
+  let basketOpen = basket.hasItems();
+  let pendingSwitch = null;
 
   function ensureChrome() {
     if (header) return;
@@ -122,11 +133,26 @@ export function renderBrowse(container, api, params) {
     arrange.appendChild(marketBtn);
     header.appendChild(arrange);
 
+    basketBtn = el('button', {
+      type: 'button',
+      className: 'filter basket-toggle',
+      'aria-pressed': 'false',
+      title: 'Show the basket for this store',
+      onClick: () => {
+        // A non-empty basket stays visible. The toggle reveals an empty one.
+        basketOpen = basket.hasItems() ? true : !basketOpen;
+        render();
+      },
+    }, '\u25a4 Basket');
+    header.appendChild(basketBtn);
+
     resultsInfo = el('div', { className: 'results-info' });
+    basketSlot = el('div', { className: 'basket-slot' });
     gridWrap = el('div', { className: 'browse-results' });
     footer = el('div', { className: 'browse-footer' });
     container.appendChild(header);
     container.appendChild(resultsInfo);
+    container.appendChild(basketSlot);
     container.appendChild(gridWrap);
     container.appendChild(footer);
   }
@@ -193,6 +219,8 @@ export function renderBrowse(container, api, params) {
         ledgerBtn = null;
         marketBtn = null;
         resultsInfo = null;
+        basketBtn = null;
+        basketSlot = null;
         gridWrap = null;
         footer = null;
         clear(container);
@@ -209,6 +237,82 @@ export function renderBrowse(container, api, params) {
     render(false);
   }
 
+  function panelOpen() {
+    return basketOpen || basket.hasItems();
+  }
+
+  function syncBasketToggle() {
+    const open = panelOpen();
+    basketBtn.classList.toggle('selected', open);
+    basketBtn.setAttribute('aria-pressed', open ? 'true' : 'false');
+  }
+
+  function requestSwitch(storeId) {
+    if (!storeId) return;
+    const label = retailerLabel(storeId);
+    const result = basket.switchStore(storeId, { label });
+    if (result.ok) pendingSwitch = null;
+    else if (result.reason === 'confirm') pendingSwitch = { storeId, label, item: null };
+    basketOpen = true;
+    render();
+  }
+
+  function confirmPending() {
+    if (!pendingSwitch) return;
+    const target = pendingSwitch;
+    const switched = basket.switchStore(target.storeId, { confirm: true, label: target.label });
+    pendingSwitch = null;
+    if (switched.ok && target.item) basket.add(target.item);
+    basketOpen = true;
+    render();
+  }
+
+  function addFromRow(row, byId) {
+    const product = byId.get(row.productId);
+    if (!product || row.payCents == null || !product.retailerId) return;
+    const item = {
+      storeId: product.retailerId,
+      label: product.retailerName || retailerLabel(product.retailerId),
+      productId: row.productId,
+      name: row.name,
+      payCents: row.payCents,
+    };
+    const result = basket.add(item);
+    if (result.ok) {
+      pendingSwitch = null;
+      basketOpen = true;
+    } else if (result.reason === 'other-store') {
+      pendingSwitch = { storeId: item.storeId, label: item.label, item };
+      basketOpen = true;
+    }
+    render();
+  }
+
+  function renderBasket(products) {
+    basketSlot.innerHTML = '';
+    if (!panelOpen()) return;
+    const extra = [];
+    for (const product of products) if (product.retailerId) extra.push(product.retailerId);
+    for (const stored of basket.stores()) extra.push(stored.id);
+    if (basket.activeStoreId()) extra.push(basket.activeStoreId());
+    const storeId = basket.activeStoreId();
+    basketSlot.appendChild(createBasketStrip({
+      storeId,
+      storeLabel: basket.label() || (storeId ? retailerLabel(storeId) : ''),
+      items: basket.items(),
+      totalCents: basket.totalCents(),
+      choices: basketStoreChoices(extra),
+      pending: pendingSwitch,
+    }, {
+      onQty: (productId, qty) => { basket.setQty(productId, qty); render(); },
+      onRemove: (productId) => { basket.remove(productId); render(); },
+      onClear: () => { basket.clearStore(); pendingSwitch = null; render(); },
+      onRequestSwitch: requestSwitch,
+      onConfirmPending: confirmPending,
+      onCancelPending: () => { pendingSwitch = null; render(); },
+    }));
+  }
+
   function syncArrange() {
     const ledger = state.arrange !== 'market';
     nameplate.textContent = ledger ? 'Ledger' : 'Market';
@@ -221,6 +325,8 @@ export function renderBrowse(container, api, params) {
   function render() {
     ensureChrome();
     syncArrange();
+    syncBasketToggle();
+    renderBasket(state.data?.products || []);
 
     if (state.data) {
       const total = state.data.total || 0;
@@ -268,6 +374,7 @@ export function renderBrowse(container, api, params) {
               state.sort = next;
               render();
             },
+            onAdd: (row) => addFromRow(row, byId),
           }));
         }
       }

@@ -610,8 +610,9 @@ h3 { font-size: 17px; letter-spacing: -0.035em; margin: 0 0 8px; }
 /* Inline row failure text (showRowError) has THREE call contexts, and only
    one may style it: the dialog's WRAPPING action row (own line under the
    flex-basis-0 buttons), the watchlist <td> (table-cell — inert), and
-   .saved-item (a NON-wrapping flex row where a 100% basis would drive
-   .saved-info to 0px and hide the search's own text). Scope, not class. */
+   .saved-item (a wrapping flex row since the phone-width fix — unscoped,
+   a 100% basis would still fight .saved-info's 12rem basis). Scope, not
+   class. */
 .dialog-actions .row-error { flex-basis: 100%; }
 
 /* Saved searches */
@@ -638,6 +639,11 @@ h3 { font-size: 17px; letter-spacing: -0.035em; margin: 0 0 8px; }
 .saved-list { display: flex; flex-direction: column; gap: 8px; }
 .saved-item {
   display: flex;
+  /* Wrap, mirroring .dialog-actions: under phone widths the actions and an
+   inline .row-error together overflow the row, and an unwrapped flex row
+   with a zero-basis .saved-info drives it to 0px (measured, review of
+   9ffb0e0). Wrapping puts the overflow on its own line instead. */
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
   background: var(--card);
@@ -646,7 +652,9 @@ h3 { font-size: 17px; letter-spacing: -0.035em; margin: 0 0 8px; }
   padding: 14px 16px;
   gap: 12px;
 }
-.saved-info { display: flex; flex-direction: column; gap: 4px; flex: 1; min-width: 0; }
+/* Non-zero basis so the search's own text always keeps a share of the row
+   (flex:1 alone is basis 0 — grow never runs under negative free space). */
+.saved-info { display: flex; flex-direction: column; gap: 4px; flex: 1 1 12rem; min-width: 0; }
 .saved-info strong { font-size: 15px; }
 .saved-query { font-size: 13px; color: var(--muted); }
 .saved-date { font-size: 11px; color: var(--muted); }

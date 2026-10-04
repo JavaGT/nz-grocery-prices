@@ -67,14 +67,14 @@
 - Create `src/app/auth.js` (register, login, logout, sessions, password hashing)
 - Create `src/app/server.js` (startup: migrations → SQLite build → HTTP listener)
 - Implement all public API endpoints (deals, products, stores, history, search, health)
-- Implement all authenticated API endpoints (watch-list, preferred-stores, saved-searches, new-products)
+- Implement all authenticated API endpoints (watch-list, preferred-stores, saved-searches)
 - Adapt SPA from Workbench project into `public/`
 - Write API contract tests, auth tests, permission tests
 - Target: `node --test test/app/` passes
 
 ### Task 4: Price-minder Features (Worker 4)
 - Feed prioritization (watch-list first, then preferred stores, then all deals)
-- Saved searches CRUD + new-products detection
+- Saved searches CRUD
 - All empty/single/multi/error/stale UI states in SPA
 - Image fallback with branded placeholders
 - Product comparison/detail view enhancements

@@ -31,7 +31,7 @@ The application should let a user:
 - follow specific products, categories, and search terms;
 - choose favourite stores and prioritise those stores in results;
 - compare offers for the same product across supported retailers and locations;
-- inspect long-term price history, promotions, and all-time lows;
+- inspect long-term price history, promotions, and observed record lows;
 - receive relevant deal and price-drop information without monitoring every product manually.
 
 This is a price-history and decision-support product, not an online checkout system. It is also not intended to claim complete nationwide coverage unless the underlying archive actually contains the relevant stores and observations.

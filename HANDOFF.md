@@ -194,7 +194,8 @@ nights between are near-zero for it (~8-10 min overall, bounded by the
 woolworths full walk). Shared breadth helpers live in
 `scripts/lib/breadth-helpers.js`; the facet-driven `foodstuffs-breadth.js`
 web collector was deleted (the mobile script is canonical; `breadth-passes.sh`
-now drives it, one banner per invocation). `scripts/purge-breadth-archive.js`
+drove it one banner per invocation until its removal on 2026-10-05).
+`scripts/purge-breadth-archive.js` (deleted 2026-10-05)
 removed 311 stray newworld records from the paknsave archive on 2026-09-05
 (backup: `data/breadth-pilot.jsonl.pre-newworld-purge`; the tool refuses a
 re-run while that backup exists). Watch the BREADTH-14 trial (foodstuffs at
@@ -352,9 +353,9 @@ option if search latency becomes a problem at scale.
 
 ### SPA auth endpoint alignment
 
-The SPA and server are fully aligned: all 20 API paths the SPA calls
+The SPA and server are fully aligned: all 19 API paths the SPA calls
 (`/api/deals`, `/api/products`, `/api/auth/*`, `/api/watch-list`, `/api/preferred-stores`,
-`/api/saved-searches`, `/api/new-products`) have matching server routes. The
+`/api/saved-searches`) have matching server routes. The
 historical Workbench paths (`/auth/me`, `/auth/login`, `/watch-list` without
 `/api` prefix) were migrated during P4.4.
 

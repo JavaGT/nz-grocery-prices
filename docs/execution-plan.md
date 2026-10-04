@@ -116,7 +116,7 @@ Each packet is a "DeepSeek-sized" unit: 1–3 files to create/edit, explicit dep
 
 #### P2.1 Create app DB schema migration
 - **File:** `src/sqlite/migrations/app/001_app_auth.sql`
-- **Content:** All app DB tables (users, sessions, user_store_preferences, saved_searches, watch_list_entries, new_product_notices, rate_limit, schema_migrations)
+- **Content:** All app DB tables (users, sessions, user_store_preferences, saved_searches, watch_list_entries, rate_limit, schema_migrations)
 - **Dependencies:** P1.2
 - **Verify:** File is readable and non-empty
 
@@ -184,7 +184,7 @@ Each packet is a "DeepSeek-sized" unit: 1–3 files to create/edit, explicit dep
 
 #### P4.3 Implement authenticated API endpoints
 - **File:** `src/app/api/private.js`
-- **Endpoints:** `GET/POST/DELETE /api/watch-list`, `GET/POST/DELETE /api/preferred-stores`, `GET/POST/DELETE /api/saved-searches`, `GET /api/new-products`
+- **Endpoints:** `GET/POST/DELETE /api/watch-list`, `GET/POST/DELETE /api/preferred-stores`, `GET/POST/DELETE /api/saved-searches`
 - **Auth:** Checks `sid` cookie via `Auth.getSessionUser()`; returns 401 if invalid
 - **Dependencies:** P2.3 (auth), P4.2
 - **Verify:** `node --check src/app/api/private.js`
@@ -211,7 +211,7 @@ Each packet is a "DeepSeek-sized" unit: 1–3 files to create/edit, explicit dep
 - **File:** `src/app/api/public.js` (amend)
 - **Edits:** Feed prioritization: watch-list products at preferred stores first, then watch-list at other stores, then all deals. Tier sorting by discount magnitude.
 - **File:** `src/app/api/private.js` (amend)
-- **Edits:** Saved searches CRUD, new-products detection per user
+- **Edits:** Saved searches CRUD
 - **Dependencies:** P4.3
 - **Verify:** `node --check src/app/api/public.js src/app/api/private.js`
 

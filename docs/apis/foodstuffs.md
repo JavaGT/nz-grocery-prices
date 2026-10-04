@@ -28,8 +28,8 @@ Entry commands:
   "newworld"` and imports it (`scripts/newworld.js:3-4`). Subcommands:
   `stores`, `deals`, `feed`, `search`, `archive`, `track`, `sales`
   (usage: `scripts/paknsave.js:59-72`).
-  - `archive --all-stores` lists every store via the API and archives one
-    specials snapshot per store with `archiveEachStore`
+  - `archive --all-stores` lists every store via the API and records offer
+    revisions only per store with `archiveEachStore`
     (`scripts/paknsave.js:105-149`); `--delay-ms` between stores defaults to
     1000 (`scripts/paknsave.js:112`). `--pages all` (default) means unlimited
     pages; a number caps `maxPages`.
@@ -196,7 +196,7 @@ Auth payloads: web `{access_token: string, expires_time: string}`; mobile
   `productId` across overlapping categories. Continuation pages checkpoint in
   `<file>.breadth-manifest.json` for resume.
 - `--all-stores` (web CLI): enumerates stores from `/v1/edge/store` and
-  archives one specials snapshot per store, `--delay-ms` (default 1000)
+  records offer revisions for every store, `--delay-ms` (default 1000)
   between stores (`scripts/paknsave.js:105-149`). Mobile breadth resolves
   stores from `/mobile/store/physical`, defaulting to the alphabetically
   first online-active store when no `--store` is given

@@ -147,6 +147,134 @@ export function defaultQueryDealSignals(db, retailer) {
   `).all(...(retailer ? [retailer] : []));
 }
 
+function formatProduct(row) {
+  return {
+    id: row.id,
+    retailerId: row.retailer_id,
+    retailerName: retailerName(row.retailer_id),
+    name: row.name,
+    brand: row.brand || null,
+    category: row.category || null,
+    imageUrl: row.image_url || null,
+    size: row.size || null,
+    sourceId: row.source_id || null,
+    gtin: row.gtin || null,
+    firstSeenAt: row.first_seen_at ? new Date(row.first_seen_at).toISOString() : null,
+    updatedAt: row.updated_at ? new Date(row.updated_at).toISOString() : null,
+  };
+}
+
+export function annotatePageProducts(db, rawRows) {
+  // Callers pass either the server's getDb closure or a projection handle,
+  // and RAW page rows: formatting and annotation are one pipeline so the
+  // listing and the watch-list read cannot drift (#234).
+  const handle = typeof db === 'function' ? db() : db;
+  const products = rawRows.map(formatProduct);
+  if (products.length === 0) return products;
+
+  const ids = products.map(p => p.id);
+  const placeholders = ids.map(() => '?').join(',');
+
+  // Every revision for the page's products, newest first. `idx_or_product`
+  // (product_id, observed_at DESC) makes each product a range seek; avg
+  // depth is ~2.6. Ordering by product_id groups in place.
+  const revisions = handle.prepare(`
+    SELECT product_id, price_regular_cents, price_promo_cents, price_member_cents,
+           comparative, promotion_data, observed_at
+    FROM offer_revisions
+    WHERE product_id IN (${placeholders})
+    ORDER BY product_id, observed_at DESC
+  `).all(...ids);
+
+  // Strongest materialised signal per product, mirroring /api/deals' dedup
+  // rule: a history-backed verdict (history_drop / observed_record_low) is
+  // stronger evidence than an advertised_only claim for the same offer, so
+  // it wins regardless of drop; within a class the largest drop wins. Today
+  // 0 products span more than one context, so cross-context ties are latent.
+  const signals = handle.prepare(`
+    SELECT product_id, signal_kind, reference_cents, current_cents, drop_percent,
+           regular_cents, promotion_data, observed_samples, observed_from, observed_to
+    FROM deal_signals
+    WHERE product_id IN (${placeholders})
+    ORDER BY product_id, (signal_kind = 'advertised_only') ASC, drop_percent DESC
+  `).all(...ids);
+
+  const revisionsByProduct = new Map();
+  for (const r of revisions) {
+    const list = revisionsByProduct.get(r.product_id);
+    if (list) list.push(r);
+    else revisionsByProduct.set(r.product_id, [r]);
+  }
+  const signalByProduct = new Map();
+  for (const s of signals) {
+    if (!signalByProduct.has(s.product_id)) signalByProduct.set(s.product_id, s);
+  }
+
+  for (const p of products) {
+    const revs = revisionsByProduct.get(p.id) || [];
+    const signal = signalByProduct.get(p.id) || null;
+
+    if (revs.length > 0) {
+      const latest = revs[0];
+      const promotion = parseJsonOrNull(latest.promotion_data);
+      // The pay price is the SAME selectEffectivePrice the history view and
+      // the deal materialiser use (#151): one price rule, three surfaces.
+      const effective = selectEffectivePrice({
+        price: {
+          regularCents: latest.price_regular_cents,
+          ...(latest.price_promo_cents != null ? { promoCents: latest.price_promo_cents } : {}),
+          ...(latest.price_member_cents != null ? { memberCents: latest.price_member_cents } : {}),
+        },
+        ...(promotion ? { promotion } : {}),
+      }, { pricePolicy: 'public', atMs: latest.observed_at });
+
+      p.cents = {
+        // The observation's own stated prices. `regular` is NOT a was-price:
+        // only a typed claim makes a was-price, and `claim.regularCents`
+        // carries that. `current` is the pay price under the public policy.
+        regular: latest.price_regular_cents,
+        promo: latest.price_promo_cents ?? null,
+        member: latest.price_member_cents ?? null,
+        current: effective.cents,
+      };
+      p.priceKind = effective.kind;
+      p.comparative = sanitizeComparative(latest.comparative);
+      p.observedAt = new Date(latest.observed_at).toISOString();
+      // The row's own evidence: how many observations it rests on and the
+      // ACTUAL span between them. `revs` is newest-first, so the last is the
+      // earliest. One observation is not a trend, and says so below.
+      p.observations = {
+        count: revs.length,
+        from: new Date(revs[revs.length - 1].observed_at).toISOString(),
+        to: p.observedAt,
+      };
+    } else {
+      p.cents = { regular: null, promo: null, member: null, current: null };
+      p.priceKind = null;
+      p.comparative = null;
+      p.observedAt = null;
+      p.observations = { count: 0, from: null, to: null };
+    }
+
+    p.claim = signal ? claimFromSignal(signal) : null;
+    p.signal = signal ? shapeSignal(signal) : null;
+    p.isOnSpecial = signal != null;
+    // The implausible-discount flag, from the SAME predicate and inputs the
+    // deals grid uses (#179): an offer flagged on /api/deals must not render
+    // plain on browse. No signal => nothing claimed => nothing to suspect.
+    p.suspect = signal ? isSuspectDeal(signal.drop_percent || 0, signal.current_cents) : false;
+    // The verdict. A materialised signal is a record verdict; otherwise the
+    // honest answer is "insufficient data" below two observations (one point
+    // cannot tell a sale from a price) or "no discount" when the record is
+    // deep enough but nothing qualifies. Never an error state.
+    p.verdict = signal
+      ? signal.signal_kind
+      : (p.observations.count < 2 ? 'insufficient_data' : 'no_discount');
+  }
+
+  return products;
+}
+
 export function createPublicHandlers({ getDb, appDb, auth, clock, startedAt, queryDealSignals, dealsCacheTtlMs = defaultDealsCacheTtlMs(), dbSignature }) {
   function db() {
     const d = typeof getDb === 'function' ? getDb() : getDb;
@@ -208,23 +336,6 @@ export function createPublicHandlers({ getDb, appDb, auth, clock, startedAt, que
     `).get(productId);
   }
 
-  function formatProduct(row) {
-    return {
-      id: row.id,
-      retailerId: row.retailer_id,
-      retailerName: retailerName(row.retailer_id),
-      name: row.name,
-      brand: row.brand || null,
-      category: row.category || null,
-      imageUrl: row.image_url || null,
-      size: row.size || null,
-      sourceId: row.source_id || null,
-      gtin: row.gtin || null,
-      firstSeenAt: row.first_seen_at ? new Date(row.first_seen_at).toISOString() : null,
-      updatedAt: row.updated_at ? new Date(row.updated_at).toISOString() : null,
-    };
-  }
-
   async function health(ctx) {
     // Reuse the per-request projection snapshot the Server already took for
     // the response envelope instead of re-reading `_meta` a third time. The
@@ -253,110 +364,38 @@ export function createPublicHandlers({ getDb, appDb, auth, clock, startedAt, que
   // 24-row page costs under 0.1ms; the correlated per-context MAX shape
   // (`WHERE observed_at = (SELECT MAX ...)`) measured 12.3ms for the same page
   // and is deliberately not used.
+  async function health(ctx) {
+    // Reuse the per-request projection snapshot the Server already took for
+    // the response envelope instead of re-reading `_meta` a third time. The
+    // fallback covers direct handler calls with a bare ctx (unit tests).
+    const f = ctx.freshness || { exists: false, fingerprint: null, builtAt: null, recordsImported: 0 };
+
+    return {
+      status: f.exists ? 'ok' : 'degraded',
+      startedAt: new Date(startedAt).toISOString(),
+      uptime: clock() - startedAt,
+      projection: {
+        exists: f.exists,
+        fingerprint: f.fingerprint,
+        builtAt: f.builtAt,
+        recordsImported: f.recordsImported,
+      },
+    };
+  }
+
+  // Listing evidence (#160): the browse path must carry the three figures the
+  // contract defines — the pay price (selectEffectivePrice under `public`), the
+  // retailer's typed claim, and the record verdict with its own observed
+  // evidence — so a row renders without a per-row follow-up request. The page
+  // is already in hand, so this is two page-local indexed probes, never a join
+  // over the corpus. Measured on the 38,348-product breadth projection, a
+  // 24-row page costs under 0.1ms; the correlated per-context MAX shape
+  // (`WHERE observed_at = (SELECT MAX ...)`) measured 12.3ms for the same page
+  // and is deliberately not used.
+  // Thin closure over the shared module-level join (see #234: the private
+  // watch-list read must render the SAME evidence the listing serves).
   function annotateListing(products) {
-    if (products.length === 0) return products;
-
-    const ids = products.map(p => p.id);
-    const placeholders = ids.map(() => '?').join(',');
-
-    // Every revision for the page's products, newest first. `idx_or_product`
-    // (product_id, observed_at DESC) makes each product a range seek; avg
-    // depth is ~2.6. Ordering by product_id groups in place.
-    const revisions = db().prepare(`
-      SELECT product_id, price_regular_cents, price_promo_cents, price_member_cents,
-             comparative, promotion_data, observed_at
-      FROM offer_revisions
-      WHERE product_id IN (${placeholders})
-      ORDER BY product_id, observed_at DESC
-    `).all(...ids);
-
-    // Strongest materialised signal per product, mirroring /api/deals' dedup
-    // rule: a history-backed verdict (history_drop / observed_record_low) is
-    // stronger evidence than an advertised_only claim for the same offer, so
-    // it wins regardless of drop; within a class the largest drop wins. Today
-    // 0 products span more than one context, so cross-context ties are latent.
-    const signals = db().prepare(`
-      SELECT product_id, signal_kind, reference_cents, current_cents, drop_percent,
-             regular_cents, promotion_data, observed_samples, observed_from, observed_to
-      FROM deal_signals
-      WHERE product_id IN (${placeholders})
-      ORDER BY product_id, (signal_kind = 'advertised_only') ASC, drop_percent DESC
-    `).all(...ids);
-
-    const revisionsByProduct = new Map();
-    for (const r of revisions) {
-      const list = revisionsByProduct.get(r.product_id);
-      if (list) list.push(r);
-      else revisionsByProduct.set(r.product_id, [r]);
-    }
-    const signalByProduct = new Map();
-    for (const s of signals) {
-      if (!signalByProduct.has(s.product_id)) signalByProduct.set(s.product_id, s);
-    }
-
-    for (const p of products) {
-      const revs = revisionsByProduct.get(p.id) || [];
-      const signal = signalByProduct.get(p.id) || null;
-
-      if (revs.length > 0) {
-        const latest = revs[0];
-        const promotion = parseJsonOrNull(latest.promotion_data);
-        // The pay price is the SAME selectEffectivePrice the history view and
-        // the deal materialiser use (#151): one price rule, three surfaces.
-        const effective = selectEffectivePrice({
-          price: {
-            regularCents: latest.price_regular_cents,
-            ...(latest.price_promo_cents != null ? { promoCents: latest.price_promo_cents } : {}),
-            ...(latest.price_member_cents != null ? { memberCents: latest.price_member_cents } : {}),
-          },
-          ...(promotion ? { promotion } : {}),
-        }, { pricePolicy: 'public', atMs: latest.observed_at });
-
-        p.cents = {
-          // The observation's own stated prices. `regular` is NOT a was-price:
-          // only a typed claim makes a was-price, and `claim.regularCents`
-          // carries that. `current` is the pay price under the public policy.
-          regular: latest.price_regular_cents,
-          promo: latest.price_promo_cents ?? null,
-          member: latest.price_member_cents ?? null,
-          current: effective.cents,
-        };
-        p.priceKind = effective.kind;
-        p.comparative = sanitizeComparative(latest.comparative);
-        p.observedAt = new Date(latest.observed_at).toISOString();
-        // The row's own evidence: how many observations it rests on and the
-        // ACTUAL span between them. `revs` is newest-first, so the last is the
-        // earliest. One observation is not a trend, and says so below.
-        p.observations = {
-          count: revs.length,
-          from: new Date(revs[revs.length - 1].observed_at).toISOString(),
-          to: p.observedAt,
-        };
-      } else {
-        p.cents = { regular: null, promo: null, member: null, current: null };
-        p.priceKind = null;
-        p.comparative = null;
-        p.observedAt = null;
-        p.observations = { count: 0, from: null, to: null };
-      }
-
-      p.claim = signal ? claimFromSignal(signal) : null;
-      p.signal = signal ? shapeSignal(signal) : null;
-      p.isOnSpecial = signal != null;
-      // The implausible-discount flag, from the SAME predicate and inputs the
-      // deals grid uses (#179): an offer flagged on /api/deals must not render
-      // plain on browse. No signal => nothing claimed => nothing to suspect.
-      p.suspect = signal ? isSuspectDeal(signal.drop_percent || 0, signal.current_cents) : false;
-      // The verdict. A materialised signal is a record verdict; otherwise the
-      // honest answer is "insufficient data" below two observations (one point
-      // cannot tell a sale from a price) or "no discount" when the record is
-      // deep enough but nothing qualifies. Never an error state.
-      p.verdict = signal
-        ? signal.signal_kind
-        : (p.observations.count < 2 ? 'insufficient_data' : 'no_discount');
-    }
-
-    return products;
+    return annotatePageProducts(db, products);
   }
 
   async function listProducts(ctx) {
@@ -425,7 +464,7 @@ export function createPublicHandlers({ getDb, appDb, auth, clock, startedAt, que
       `).all(...params, ...orderParams, limit, offset);
     }
 
-    return { products: annotateListing(rows.map(formatProduct)), total, limit, offset };
+    return { products: annotatePageProducts(db, rows), total, limit, offset };
   }
 
   async function getProduct(ctx) {

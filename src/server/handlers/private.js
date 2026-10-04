@@ -1,6 +1,6 @@
 import { StatusError } from '../server.js';
 import { createHash } from 'node:crypto';
-import { createPublicHandlers } from './public.js';
+import { annotatePageProducts } from './public.js';
 
 const VALID_TARGET_KINDS = new Set(['product', 'category', 'saved_search']);
 const SUGGESTIONS_RE = /^[a-zA-Z][a-zA-Z0-9_-]{2,29}$/;
@@ -29,46 +29,23 @@ function rateLimitCheck(ctx, appDb, policy, bucketType, clock) {
   }
 }
 
-// annotateListing is closed over inside createPublicHandlers and is not
-// exported. A watch-list read still has to run the same join — pay price,
-// typed claim, verdict — so the wire evidence is a listing row. The proxy
-// answers listProducts' page query with the watched ids (not catalogue
-// page 1) and lets every other statement, including annotateListing's
-// offer_revisions and deal_signals probes, hit the real projection.
-// Coordinator: export annotateListing(db, products) and delete this proxy.
-function isListingPageQuery(sql) {
-  return /FROM\s+products\b/i.test(sql)
-    && /\bLIMIT\b/i.test(sql)
-    && !/\bJOIN\b/i.test(sql)
-    && !/offer_revisions|deal_signals/i.test(sql);
-}
-
+// The watch row's evidence IS a listing row: the same shared join the
+// public listing uses (annotatePageProducts), fed the watched ids. The
+// columns below are the ones formatProduct reads off the page query; the
+// listing deep-equal test fails if that contract drifts.
 async function listingEvidence(projection, productIds) {
   if (!projection || productIds.length === 0) return new Map();
   const ids = [...new Set(productIds)];
   const placeholders = ids.map(() => '?').join(',');
-  // Same columns formatProduct reads. Drift here fails the listing deep-equal.
   const page = projection.prepare(`
     SELECT id, retailer_id, name, brand, category, image_url, size,
            source_id, gtin, first_seen_at, updated_at
     FROM products
     WHERE id IN (${placeholders})
-  `);
-  const handlers = createPublicHandlers({
-    getDb: () => ({
-      prepare(sql) {
-        if (isListingPageQuery(sql)) {
-          return { all: () => page.all(...ids), get: () => undefined };
-        }
-        return projection.prepare(sql);
-      },
-    }),
-    clock: () => 0,
-    startedAt: 0,
-  });
-  const result = await handlers.listProducts({ query: {} });
+  `).all(...ids);
+  const result = await annotatePageProducts(projection, page);
   const byId = new Map();
-  for (const product of result.products) byId.set(product.id, product);
+  for (const product of result) byId.set(product.id, product);
   return byId;
 }
 

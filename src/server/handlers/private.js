@@ -43,7 +43,7 @@ async function listingEvidence(projection, productIds) {
     FROM products
     WHERE id IN (${placeholders})
   `).all(...ids);
-  const result = await annotatePageProducts(projection, page);
+  const result = annotatePageProducts(projection, page);
   const byId = new Map();
   for (const product of result) byId.set(product.id, product);
   return byId;

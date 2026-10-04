@@ -164,6 +164,15 @@ function formatProduct(row) {
   };
 }
 
+// Listing evidence (#160): the browse path must carry the three figures the
+// contract defines — the pay price (selectEffectivePrice under `public`), the
+// retailer's typed claim, and the record verdict with its own observed
+// evidence — so a row renders without a per-row follow-up request. The page
+// is already in hand, so this is two page-local indexed probes, never a join
+// over the corpus. Measured on the 38,348-product breadth projection, a
+// 24-row page costs under 0.1ms; the correlated per-context MAX shape
+// (`WHERE observed_at = (SELECT MAX ...)`) measured 12.3ms for the same page
+// and is deliberately not used.
 export function annotatePageProducts(db, rawRows) {
   // Callers pass either the server's getDb closure or a projection handle,
   // and RAW page rows: formatting and annotation are one pipeline so the
@@ -353,49 +362,6 @@ export function createPublicHandlers({ getDb, appDb, auth, clock, startedAt, que
         recordsImported: f.recordsImported,
       },
     };
-  }
-
-  // Listing evidence (#160): the browse path must carry the three figures the
-  // contract defines — the pay price (selectEffectivePrice under `public`), the
-  // retailer's typed claim, and the record verdict with its own observed
-  // evidence — so a row renders without a per-row follow-up request. The page
-  // is already in hand, so this is two page-local indexed probes, never a join
-  // over the corpus. Measured on the 38,348-product breadth projection, a
-  // 24-row page costs under 0.1ms; the correlated per-context MAX shape
-  // (`WHERE observed_at = (SELECT MAX ...)`) measured 12.3ms for the same page
-  // and is deliberately not used.
-  async function health(ctx) {
-    // Reuse the per-request projection snapshot the Server already took for
-    // the response envelope instead of re-reading `_meta` a third time. The
-    // fallback covers direct handler calls with a bare ctx (unit tests).
-    const f = ctx.freshness || { exists: false, fingerprint: null, builtAt: null, recordsImported: 0 };
-
-    return {
-      status: f.exists ? 'ok' : 'degraded',
-      startedAt: new Date(startedAt).toISOString(),
-      uptime: clock() - startedAt,
-      projection: {
-        exists: f.exists,
-        fingerprint: f.fingerprint,
-        builtAt: f.builtAt,
-        recordsImported: f.recordsImported,
-      },
-    };
-  }
-
-  // Listing evidence (#160): the browse path must carry the three figures the
-  // contract defines — the pay price (selectEffectivePrice under `public`), the
-  // retailer's typed claim, and the record verdict with its own observed
-  // evidence — so a row renders without a per-row follow-up request. The page
-  // is already in hand, so this is two page-local indexed probes, never a join
-  // over the corpus. Measured on the 38,348-product breadth projection, a
-  // 24-row page costs under 0.1ms; the correlated per-context MAX shape
-  // (`WHERE observed_at = (SELECT MAX ...)`) measured 12.3ms for the same page
-  // and is deliberately not used.
-  // Thin closure over the shared module-level join (see #234: the private
-  // watch-list read must render the SAME evidence the listing serves).
-  function annotateListing(products) {
-    return annotatePageProducts(db, products);
   }
 
   async function listProducts(ctx) {

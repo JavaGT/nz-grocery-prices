@@ -1,6 +1,6 @@
 import { el, clear } from '../utils/dom.js';
 import { formatCents, formatDate, formatShortDate, retailerLabel, retailerColor as rc } from '../utils/format.js';
-import { showRowError } from './card.js';
+import { showRowError, clearRowError } from './card.js';
 
 export function openDetailDialog(offer, api) {
   // Retire any dialog still in the DOM. close() (not bare remove()) so the
@@ -117,6 +117,8 @@ export function openDetailDialog(offer, api) {
           watchState = 'watched';
           watchBtn.disabled = true;
           watchBtn.textContent = '\u2713 In your watch list';
+          // A success after a failed retry takes the failure text with it.
+          clearRowError(actions);
         } catch (err) {
           watchState = 'idle';
           // 401 is already surfaced globally (auth:required); anything else

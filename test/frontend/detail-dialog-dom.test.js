@@ -122,6 +122,9 @@ describe('watch action — the only UI path that creates a watch (#248)', () => 
     const dialog = findById(document.body, 'detail-dialog');
     const btn = findByText(dialog, 'Watch price');
     assert.ok(btn, 'watch button rendered for a product offer');
+    // Two rapid clicks BEFORE the first POST resolves: the pending state
+    // must admit exactly one request (deleting the guard fails this).
+    btn.dispatch('click');
     btn.dispatch('click');
     await flush();
     assert.deepEqual(calls, [{
@@ -130,8 +133,8 @@ describe('watch action — the only UI path that creates a watch (#248)', () => 
       label: 'Test Butter',
     }]);
     assert.equal(btn.textContent, '\u2713 In your watch list', 'button confirms the watch');
-    // Behavioral re-fire pin: a second click must NOT produce a second POST,
-    // in any DOM — the guard is a closure flag, not the disabled attribute.
+    // A confirmed click must NOT produce a second POST either — in any DOM:
+    // the guard is a closure flag, not the disabled attribute.
     btn.dispatch('click');
     await flush();
     assert.equal(calls.length, 1, 'confirmed watch does not re-POST');
@@ -153,6 +156,32 @@ describe('watch action — the only UI path that creates a watch (#248)', () => 
     const errors = [];
     walk(dialog, n => { if (n.classList?.contains('row-error')) errors.push(n); });
     assert.equal(errors.length, 1, 'exactly one failure message after two failures');
+  });
+
+  it('a successful retry takes the failure text with it', async () => {
+    let fail = true;
+    const calls = [];
+    const api = {
+      productHistory: async () => historyResponse,
+      addWatch: async (entry) => {
+        if (fail) { const e = new Error('500'); throw e; }
+        calls.push(entry);
+      },
+    };
+    openDetailDialog({ ...OFFER }, api);
+    const dialog = findById(document.body, 'detail-dialog');
+    const btn = findByText(dialog, 'Watch price');
+    btn.dispatch('click');
+    await flush();
+    assert.ok(findByText(dialog, 'Couldn\u2019t add'), 'failure shown first');
+    fail = false;
+    btn.dispatch('click');
+    await flush();
+    assert.equal(calls.length, 1, 'the retry landed');
+    const errors = [];
+    walk(dialog, n => { if (n.classList?.contains('row-error')) errors.push(n); });
+    assert.equal(errors.length, 0, 'success clears the stale failure message');
+    assert.equal(btn.textContent, '\u2713 In your watch list');
   });
 
   it('a 401 adds no inline message — the global sign-in flow takes over', async () => {

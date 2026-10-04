@@ -169,6 +169,14 @@ export function showRowError(item, message) {
   }, message));
 }
 
+// Paired clear: a later success must take the failure text with it — a row
+// that shows "couldn't add" next to a "✓ added" is asserting both at once.
+export function clearRowError(item) {
+  for (const child of [...item.children]) {
+    if (child.classList && child.classList.contains('row-error')) child.remove();
+  }
+}
+
 export function createFreshnessBanner(freshness) {
   if (!freshness) return null;
   const { latestCollection, totalStores, storesWithData } = freshness;

@@ -60,6 +60,12 @@ test/adapters/fetch-with-retry.test.js:546). Review:
 not re-run (no commits between waves); config-review stays deferred to
 **#53** (2026-09-17).
 
+STALE SNAPSHOT (2026-09-15): the ticket list and statuses below are
+historical; the authoritative open set is
+`gh -R JavaGT/nz-grocery-prices issue list --state open` plus the newest
+`artifacts/automation-receipts/` receipt (AGENTS.md has caught this file
+listing closed tickets as open before, e.g. #53).
+
 Open decision/follow-up tickets currently relevant to agent work: **#50,
 #51, #52, #53, #54, #55, #57, #58, #60, #61, #68, #69, #70, #73, #74, #75,
 #85, #87, #89**. Tickets **#33, #59, #62–#67, #82, #83, #84,

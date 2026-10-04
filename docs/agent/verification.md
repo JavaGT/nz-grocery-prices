@@ -93,6 +93,11 @@ fails fast with the rejection message instead of a red-herring test run.
   full-suite skip instead, and treat a failing `test/retailers/*` WIP test
   in a glob run as the lane's, not yours (09-17 and 09-19 runs hit it; the
   09-20 → 09-24 waves skipped the full suite for exactly this reason).
+  Update 2026-10-05: the jsonld-superliquor half landed (6f2ecb1) and the
+  full suite ran green (1239/0 on 2026-10-04); only the estar/magento pair
+  plus their two test files remain uncommitted-but-green — run `npm test`
+  again and route around only those four paths; trim this bullet fully
+  when they land.
 - **Dead tables vs materialized tables.** `deal_signals` is NOT dead: the
   rebuild populates it via `src/sqlite/deal-materialization.js` (owner-approved
   2026-09-06, see DECISIONLOG), `/api/deals` serves those rows, and its parity

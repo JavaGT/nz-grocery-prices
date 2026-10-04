@@ -83,7 +83,12 @@ prefer the injected values and note that in the receipt.
   findings do not outrank carried items by default. A silently dropped
   `next_action` item is a receipt defect (found 2026-09-16, #98: #85 was
   deferred across three receipts without a reason while fresh findings
-  were taken instead).
+  were taken instead). Derive each new `next_action` by walking the prior
+  receipt's `next_action` item-by-item and emitting one numbered
+  disposition per item (DONE with evidence, or DEFERRED with reason); a
+  'Deferred with checkpoint' summary that omits a prior numbered item is
+  itself a receipt defect (2026-09-29 item (4) #181 vanished on
+  2026-09-30, unexplained in every receipt since).
 - **Silent scheduler skips get ticketed, not just noted:** a wave's first
   checkpoint lists the `artifacts/automation-receipts/` date dirs and
   diff-checks them against the expected daily sequence; a missing prior
@@ -121,7 +126,13 @@ prefer the injected values and note that in the receipt.
   `--agent`/`--model` pair and the `opencode run --auto` dispatch shape
   (`opencode`, not legacy `opencode2`). OpenRouter seats remain
   credit-probationed; first OpenCode Go dispatches were the three hostile
-  rounds of 2026-09-29.
+  rounds of 2026-09-29. Standing owner authorization 2026-10-04 (recorded
+  in the 2026-10-04 interactive-ticket-wave receipt, verified in use the
+  same day): when `deepseek/deepseek-flash` is down, the authorized
+  substitutes are `opencode-go/space-bunny-free` (verify the served model
+  via `opencode session export`) and ZCode-native GLM 5.3 Flash children
+  (identity UNCONFIRMED-by-export, noted in the receipt) — no per-wave
+  owner re-ask needed.
 - **A review dispatch without an explicit VERDICT line is incomplete:**
   every review prompt must demand one final
   `VERDICT: BLOCK|FIX-FIRST|MINOR|APPROVED` line; a review that ran checks

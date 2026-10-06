@@ -283,8 +283,10 @@ export class Server {
 
     // The projection metadata (`_meta` read) is identical for every response
     // this request produces, so it is computed at most once per request and
-    // only when something actually needs it (JSON handlers and payloads do;
-    // static-file fallbacks never touch it).
+    // only when something actually needs it — ctx exposes it as a lazy getter,
+    // so a handler or envelope that never reads it pays nothing (#254). The
+    // cached-response path skips it entirely on a hit: its envelope is frozen
+    // in the cached tail by design.
     let freshnessMemo;
     const freshness = () => freshnessMemo ?? (freshnessMemo = this.#projMeta());
 
@@ -342,7 +344,7 @@ export class Server {
         appDb: this.#appDb,
         auth: this.#auth,
         clock: this.#clock,
-        freshness: freshness(),
+        get freshness() { return freshness(); },
         cookies,
         headers: req.headers,
         req,
@@ -409,8 +411,8 @@ export class Server {
 
   // `_freshness` envelope for the plain and finalize JSON paths (#respondCached
   // serializes its own frozen copy for byte reuse). `freshness` is #handle's
-  // per-request memoized thunk, already invoked when ctx was built, so reading
-  // it on the finalize path costs no extra _meta query (MUST-21a: every API
+  // per-request memoized thunk: the first read (handler, envelope, or finalize)
+  // pays the `_meta` query and every later read reuses it (MUST-21a: every API
   // response includes _freshness, #90).
   #freshnessEnvelope(freshness) {
     const meta = freshness ? freshness() : this.#projMeta();

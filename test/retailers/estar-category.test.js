@@ -139,3 +139,32 @@ test("a null entry among embedded items is skipped by the walk, not a crash", as
   assert.equal(observations.length, 1);
   assert.equal(observations[0].product.id, "llexample:125404");
 });
+
+test("an unpriced first copy does not consume the dedupe key (#61)", async () => {
+  const junkThenValid = [
+    // No priced variant -> mapEstarItem returns undefined. Pre-#61 the key
+    // was consumed anyway, hiding this valid copy's later duplicate.
+    { ...ITEM, stylecolour: { ...ITEM.stylecolour, variants: [] } },
+    ITEM,
+  ];
+  const client = new EstarCategoryClient({
+    slug: "llexample",
+    origin: "https://llexample.co.nz",
+    categories: ["wine"],
+    pageParam: "p",
+    fetch: async (url) => {
+      const payload = { ...PAYLOAD, items: junkThenValid };
+      return {
+        ok: true,
+        status: 200,
+        statusText: "OK",
+        headers: { get: () => undefined },
+        body: {},
+        text: async () => `<script>window.category = { ...${JSON.stringify(payload)} };</script>`,
+      };
+    },
+  });
+  const observations = await client.collectProducts({ observedAt: "2026-09-06T00:00:00.000Z" });
+  assert.equal(observations.length, 1, "the later valid copy must be collected");
+  assert.equal(observations[0].product.id, "llexample:125404");
+});

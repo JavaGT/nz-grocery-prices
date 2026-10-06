@@ -180,13 +180,14 @@ export class MagentoGraphqlClient {
         let fresh = 0;
         for (const item of result.items) {
           if (seen.has(item.id)) continue;
-          seen.add(item.id);
           const spec = this.mapItem(item, store);
           const observation = spec ? buildObservation({ ...spec, observedAt }) : undefined;
-          if (observation) {
-            observations.push(observation);
-            fresh += 1;
-          }
+          // First-valid-wins dedupe (#61): an unpriced first copy must not
+          // consume the key and hide a valid duplicate in another category.
+          if (!observation) continue;
+          seen.add(item.id);
+          observations.push(observation);
+          fresh += 1;
         }
         collected += result.items.length;
         if (fresh === 0 && result.items.length === 0) break;

@@ -134,3 +134,37 @@ test("a malformed tree (null/junk entries) resolves the good category instead of
   assert.equal(observations.length, 1);
   assert.equal(observations[0].product.id, "rsexample:1");
 });
+
+test("an unpriced first copy does not consume the dedupe key (#61)", async () => {
+  const item = (id, price) => ({
+    ...ITEM,
+    id,
+    name: `Item ${id}`,
+    price_range: {
+      minimum_price: {
+        final_price: { value: price },
+        regular_price: { value: 59.99 },
+        discount: { amount_off: 59.99 - price, percent_off: 0 },
+      },
+    },
+  });
+  const client = stubClient({
+    tree: {
+      data: { categories: { items: [
+        { id: 2, name: "Root", url_key: "", children: [
+          { id: 77, name: "Clearance", url_key: "clearance", product_count: 2 },
+        ] },
+      ] } },
+    },
+    products: {
+      // Same product twice on one page: first copy unpriced (value 0 maps
+      // to undefined), second valid. Pre-#61 the key was consumed by the
+      // junk copy and the valid one was skipped.
+      1: { total_count: 2, items: [item(7, 0), item(7, 50.99)] },
+      2: { total_count: 2, items: [] },
+    },
+  });
+  const observations = await client.collectProducts({ observedAt: "2026-09-06T00:00:00.000Z" });
+  assert.equal(observations.length, 1, "the later valid copy must be collected");
+  assert.equal(observations[0].product.id, "rsexample:7");
+});

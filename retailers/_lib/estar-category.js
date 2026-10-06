@@ -192,16 +192,18 @@ export class EstarCategoryClient {
           // must be skipped by the mapper, not crash the dedupe key.
           const key = String(item?.productid ?? item?.id ?? "");
           if (seen.has(key)) continue;
-          seen.add(key);
           const spec = this.mapItem(item, store);
           const observation = spec ? buildObservation({ ...spec, observedAt }) : undefined;
-          if (observation) {
-            if (label) {
-              observation.product.categories = [label, ...(observation.product.categories ?? [])];
-            }
-            observations.push(observation);
-            fresh += 1;
+          // Consume the dedupe key only once a valid observation exists
+          // (#61): an unpriced/junk first copy must not permanently hide a
+          // valid duplicate of the same product in another category/page.
+          if (!observation) continue;
+          seen.add(key);
+          if (label) {
+            observation.product.categories = [label, ...(observation.product.categories ?? [])];
           }
+          observations.push(observation);
+          fresh += 1;
         }
         if (fresh === 0) break;
       }

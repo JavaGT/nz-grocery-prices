@@ -31,11 +31,16 @@ const MIME_TYPES = {
   '.map': 'application/json',
 };
 
-const SPNA_FALLBACK_ROUTES = ['/deals', '/browse', '/watchlist', '/saved', '/settings'];
+// Path URLs that fall back to index.html so a hard-typed (or freshly shared)
+// view URL survives a full page load — the client router is hash-based, so
+// the path never changes under it. Must stay in lockstep with the client's
+// NAV_ITEMS vocabulary in public/app.js; test/app/spa-fallback-routes.test.js
+// pins the two together (#215).
+const SPA_FALLBACK_ROUTES = ['/browse', '/deals', '/watchlist', '/saved', '/settings'];
 
 function isNavigationRoute(pathname) {
   if (pathname === '/') return true;
-  return SPNA_FALLBACK_ROUTES.some(r => pathname === r || pathname.startsWith(r + '/'));
+  return SPA_FALLBACK_ROUTES.some(r => pathname === r || pathname.startsWith(r + '/'));
 }
 
 const COMPRESSIBLE_EXTS = new Set(['.html', '.css', '.js', '.json', '.svg', '.map', '.txt']);
@@ -388,4 +393,4 @@ if (isMain) {
   main();
 }
 
-export { createAppServer, main, createStaticFallback, resolveProjectionPath };
+export { createAppServer, main, createStaticFallback, resolveProjectionPath, SPA_FALLBACK_ROUTES };

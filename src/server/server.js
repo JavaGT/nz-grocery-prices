@@ -200,10 +200,14 @@ export class Server {
 
   // A request stream that dies mid-flight (client destroyed the socket,
   // connection reset) rejects #parseBody with the raw socket error; the
-  // client cannot receive anything afterward (#255). StatusError codes never
-  // collide with these transport codes.
+  // client cannot receive anything afterward (#255). Classify on the error
+  // code ONLY: `req.destroyed` is true for every fully-consumed request on
+  // this Node build, so using it as the signal swallows every thrown-handler
+  // response on a healthy POST (the 401s of test/server/security.test.js —
+  // found and fixed same day). StatusError codes never collide with these
+  // transport codes.
   #clientAborted(req, err) {
-    return req.destroyed || err?.code === 'ECONNRESET' || err?.code === 'EPIPE';
+    return err?.code === 'ECONNRESET' || err?.code === 'EPIPE';
   }
 
   #projMeta() {

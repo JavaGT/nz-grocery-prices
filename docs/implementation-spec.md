@@ -556,7 +556,7 @@ Each tier is sorted by discount magnitude descending. The UI renders tiers with 
 
 | View | Empty state | Single-item state | Multi-item state | Error state | Stale state |
 |------|-----------|-------------------|------------------|-------------|-------------|
-| Homepage deals | "No current deals — collection in progress" banner with next-check-time | Single deal card in grid (no pagination) | Grid of deal cards | "Could not load deals" with retry button | Banner: "Latest prices from {date}" if >24h old |
+| Homepage deals | "No deals match your filters" empty state | Single deal card in grid (no pagination) | Grid of deal cards | "Could not load deals" with retry button | Banner: "Latest prices from {date}" if >24h old (archiveFreshness; there is no `stale` field on the wire, #58/#274) |
 | Product detail | Product metadata + "No offers collected yet" message | Single offer card (no comparison) | Offer comparison table | "Could not load product" | Stale badge on offer cards |
 | Product history | Empty chart + "Not enough data yet" | Single point as flat line | Full sparkline + table | "Could not load history" | Grayed stale area |
 | Search results | "No products found for '{query}'" | Single product row (no table header) | Paginated table | "Search unavailable" | N/A |

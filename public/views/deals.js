@@ -29,7 +29,7 @@ export function renderDeals(container, api) {
   clear(container);
   container.appendChild(el('div', { className: 'view-loading' }, ...Array(6).fill(null).map(() => createSkeletonCard())));
 
-  let state = { filter: 'all', retailer: '', auditOnly: false, suspectCount: 0, deals: [], advertised: [], freshness: null, stale: false, tiers: null };
+  let state = { filter: 'all', retailer: '', auditOnly: false, suspectCount: 0, deals: [], advertised: [], freshness: null, tiers: null };
 
   async function load() {
     try {
@@ -40,7 +40,6 @@ export function renderDeals(container, api) {
       state.deals = data.historyBacked || [];
       state.advertised = data.advertised || [];
       state.freshness = data.archiveFreshness || null;
-      state.stale = data.stale || false;
       state.tiers = data.tiers || null;
       state.suspectCount = data.suspectCount || 0;
       render();
@@ -96,11 +95,10 @@ export function renderDeals(container, api) {
     container.appendChild(sectionHead);
 
     if (total === 0) {
-      if (state.stale) {
-        container.appendChild(createEmptyState('No current deals \u2014 collection in progress', 'New deals will appear once prices are collected.'));
-      } else {
-        container.appendChild(createEmptyState('No deals match your filters', 'Try adjusting the filters or check back later.'));
-      }
+      // Staleness is signalled truthfully by the archiveFreshness banner
+      // above — there is no `stale` field on the wire (#58), so no separate
+      // "collection in progress" branch exists (#274).
+      container.appendChild(createEmptyState('No deals match your filters', 'Try adjusting the filters or check back later.'));
       return;
     }
 

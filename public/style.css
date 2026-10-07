@@ -136,6 +136,10 @@ body {
 .main-content {
   margin-left: 220px;
   flex: 1;
+  /* Flex-item overflow discipline (#265): without min-width:0 the flex
+     default (min-width:auto) lets one unbreakable token push this track —
+     and the whole page — wider than the viewport. */
+  min-width: 0;
   padding: 28px;
   max-width: 1200px;
   min-height: 100vh;
@@ -655,6 +659,11 @@ h3 { font-size: 17px; letter-spacing: -0.035em; margin: 0 0 8px; }
 /* Non-zero basis so the search's own text always keeps a share of the row
    (flex:1 alone is basis 0 — grow never runs under negative free space). */
 .saved-info { display: flex; flex-direction: column; gap: 4px; flex: 1 1 12rem; min-width: 0; }
+/* User-typed names/queries may carry one unbreakable token (#265):
+   overflow-wrap:anywhere lets it wrap AND shrink the track's min-content,
+   so a pasted 180-char string wraps inside the row instead of scrolling
+   the page. */
+.saved-info strong, .saved-query { overflow-wrap: anywhere; }
 .saved-info strong { font-size: 15px; }
 .saved-query { font-size: 13px; color: var(--muted); }
 .saved-date { font-size: 11px; color: var(--muted); }

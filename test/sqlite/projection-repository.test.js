@@ -801,6 +801,32 @@ describe('special listing snapshots', () => {
       r.close();
     } finally { rmSync(dir, { recursive: true }); }
   });
+
+  it('bounds the snapshot replay at `to` — a later removal must not affect in-window state (#256)', () => {
+    const { dir } = tmp();
+    const jsonlPath = join(dir, 'snapbound.jsonl');
+    const dbPath = join(dir, 'snapbound.db');
+    const offerKey1 = 'r:p1\x00r:s1';
+    writeFileSync(jsonlPath, [
+      v2product('r:p1', { name: 'P1' }),
+      v2store('r:s1', {}),
+      v2offer('r:p1', 'r:s1', { regularCents: 500 }, { observedAt: '2026-07-13T12:00:00.000Z' }),
+      v2snapshot('r:s1', [offerKey1], [], { observedAt: '2026-07-13T12:00:00.000Z' }),
+      v2snapshot('r:s1', [], [offerKey1], { observedAt: '2026-07-20T12:00:00.000Z' }),
+    ].join('\n') + '\n');
+    try {
+      const r = new ProjectionRepository(jsonlPath, dbPath);
+      r.rebuild();
+      r.open();
+      const midWindow = r.query({ to: '2026-07-16T00:00:00.000Z' });
+      assert.equal(midWindow.length, 1);
+      assert.equal(midWindow[0].isOnSpecial, true, 'removal lands after `to`; replay must stop at the bound');
+      const fullWindow = r.query();
+      assert.equal(fullWindow.length, 1);
+      assert.equal(fullWindow[0].isOnSpecial, false, 'unbounded query still replays the removal');
+      r.close();
+    } finally { rmSync(dir, { recursive: true }); }
+  });
 });
 
 describe('equivalence with JsonlObservationRepository', () => {

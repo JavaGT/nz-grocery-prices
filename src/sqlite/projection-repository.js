@@ -696,12 +696,17 @@ export class ProjectionRepository {
   #buildListingStates(from, to) {
     const states = new Map();
 
+    // Listing state is prefix-defined: snapshots after `to` must not affect
+    // the replay, and there is no reason to scan them at all (#256). The
+    // `from` bound is deliberately absent — earlier snapshots define the
+    // state the window starts from.
     const snapshots = this.#db.prepare(`
       SELECT s.observed_at, s.added, s.removed, pc.store_id
       FROM special_snapshots s
       JOIN price_contexts pc ON pc.id = s.context_id
+      WHERE s.observed_at <= ?
       ORDER BY s.observed_at
-    `).all();
+    `).all(to);
 
     for (const snap of snapshots) {
       const key = snap.store_id;

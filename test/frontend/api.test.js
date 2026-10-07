@@ -1,6 +1,8 @@
 import { describe, it, mock } from 'node:test';
 import assert from 'node:assert/strict';
 
+import { api } from '../../public/api.js';
+
 class ApiError extends Error {
   constructor(message, status, data) {
     super(message);
@@ -58,22 +60,68 @@ describe('buildURL', () => {
   });
 });
 
-describe('race-prevention (inflight dedup concept)', () => {
-  it('same URL method pair should cancel previous', () => {
-    const controllers = new Map();
-    const key = 'GET:/api/deals';
-    const c1 = new AbortController();
-    const c2 = new AbortController();
+// The race tests drive the REAL request() pipeline (inflight sharing, cache,
+// clone-on-read) through a stubbed globalThis.fetch — the previous version of
+// this suite built its own Map and never imported the module, which is why
+// #273 existed. Each test uses a distinct URL so module-level cache/inflight
+// state cannot leak between cases.
+describe('race-prevention (real request() pipeline, #273)', () => {
+  // Deferred fetch: each call registers a pending promise the test resolves
+  // explicitly, so overlapping requests are deterministic.
+  function stubFetch() {
+    const calls = [];
+    const fetchMock = mock.method(globalThis, 'fetch', (url, opts = {}) => {
+      let resolveCall, rejectCall;
+      const done = new Promise((res, rej) => { resolveCall = res; rejectCall = rej; });
+      calls.push({ url: String(url), method: opts.method || 'GET', done, resolve: resolveCall, reject: rejectCall });
+      return done;
+    });
+    return { fetchMock, calls };
+  }
 
-    controllers.set(key, c1);
-    assert.equal(c1.signal.aborted, false);
+  function jsonResponse(data) {
+    return new Response(JSON.stringify(data), { status: 200, headers: { 'content-type': 'application/json' } });
+  }
 
-    controllers.set(key, c2);
-    c1.abort();
-    assert.equal(c1.signal.aborted, true);
-    assert.equal(c2.signal.aborted, false);
+  it('concurrent identical GETs share one fetch and one payload', async () => {
+    const { fetchMock, calls } = stubFetch();
+    try {
+      const first = api.deals({ filter: 'race-a' });
+      const second = api.deals({ filter: 'race-a' });
+      await Promise.resolve(); // let both requests register
+      assert.equal(calls.length, 1, 'second GET joins the inflight promise');
+      calls[0].resolve(jsonResponse({ historyBacked: [1], advertised: [] }));
 
-    controllers.delete(key);
+      const [a, b] = await Promise.all([first, second]);
+      assert.deepEqual(a, { historyBacked: [1], advertised: [] });
+      assert.deepEqual(b, { historyBacked: [1], advertised: [] });
+      assert.notEqual(a, b, 'clone-on-read: callers never share one object');
+    } finally {
+      fetchMock.mock.restore();
+    }
+  });
+
+  it('a POST still in flight does not answer a concurrent GET of the same URL (#273)', async () => {
+    const { fetchMock, calls } = stubFetch();
+    try {
+      const post = api.addWatch({ productId: 'p1' });
+      await Promise.resolve();
+      const get = api.watchlist();
+      await Promise.resolve();
+
+      assert.equal(calls.length, 2, 'the GET fires its own fetch, never joins the POST');
+      assert.equal(calls[1].method, 'GET');
+
+      calls[1].resolve(jsonResponse([{ id: 'w1', productId: 'p1' }]));
+      calls[0].resolve(new Response(JSON.stringify({ ok: true }), { status: 200 }));
+
+      const entries = await get;
+      assert.deepEqual(entries, [{ id: 'w1', productId: 'p1' }],
+        'GET resolves to the fetched payload, not a controller object');
+      await post;
+    } finally {
+      fetchMock.mock.restore();
+    }
   });
 });
 

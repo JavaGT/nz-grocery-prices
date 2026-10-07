@@ -67,12 +67,17 @@ async function request(path, opts = {}) {
 
   const url = buildURL(path, params);
 
+  // Only shareable GETs enter the inflight map, and the map only ever holds
+  // promises — a mutation or an externally-aborted GET must never be shared
+  // or read back as data (#273). POST/DELETE always fire: mutations are never
+  // deduped.
   if (method === 'GET' && !opts.signal) {
     const cached = cacheGet(url);
     if (cached !== undefined) return structuredClone(cached);
     // Share an identical in-flight GET instead of aborting and refiring it.
+    // Clone on resolution so shared callers never alias one payload object.
     const running = inflight.get(url);
-    if (running) return running;
+    if (running) return running.then(data => structuredClone(data));
   }
 
   const controller = new AbortController();
@@ -100,7 +105,7 @@ async function request(path, opts = {}) {
 
       return res.status === 204 ? null : await res.json();
     } finally {
-      if (inflight.get(url) === controller || inflight.get(url) === promise) {
+      if (inflight.get(url) === promise) {
         inflight.delete(url);
       }
     }
@@ -108,8 +113,6 @@ async function request(path, opts = {}) {
 
   if (method === 'GET' && !opts.signal) {
     inflight.set(url, promise);
-  } else {
-    inflight.set(url, controller);
   }
 
   try {

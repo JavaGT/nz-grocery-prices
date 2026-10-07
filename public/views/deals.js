@@ -19,7 +19,10 @@ function dealToCard(deal) {
     claim: deal.claim ?? null,
     baselineCents: deal.signal.baselineCents ?? null,
     imageUrl: deal.product.imageUrl,
-    observedAt: deal.calculatedAt,
+    // Freshness is the age of the OBSERVATION, never of the verdict calc
+    // (#259): signal.observed.to is the last observed instant the verdict
+    // judged. Advertised-only rows carry no stamp and render Unknown.
+    observedAt: deal.signal?.observed?.to ?? null,
     signalLabel: signalLabel(deal.signal),
     suspect: deal.signal.suspect === true,
   };

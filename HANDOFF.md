@@ -214,9 +214,13 @@ write the app's authoritative `data/prices.jsonl` archive. The nightly
 non-grocery rotation is scheduled separately: `sh ops/install-retailers-agent.sh`
 installs a 5:00am user LaunchAgent (see `docs/agent/command-map.md`).
 
-Health rules (hardened 2026-09-05 after two silent/lost pilot nights): a
-lane is unhealthy unless it collects at least its `--min-expected-products`
-floor; bootstrap fetches (store list / category tree / sitemap) retry in
+Health rules (hardened 2026-09-05 after two silent/lost pilot nights; the
+min-products floor is PER-LANE, #275): the Foodstuffs pair binds its
+`--min-expected-products` floor only on discovery nights and judges other
+nights per-node; FreshChoice waives the floor on a pure skip night
+(`skippedDiscovery > 0 && seededDiscovery === 0`); woolworths and warehouse
+enforce it unconditionally every night. Bootstrap fetches (store list /
+category tree / sitemap) retry in
 rounds before a lane aborts; the Warehouse walker re-crawls fresh every
 run (its offset manifest stalled the lane at 0 products while reporting
 healthy — `--resume` opts back in for crashed manual crawls). Gate state:

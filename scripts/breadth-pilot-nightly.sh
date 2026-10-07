@@ -7,9 +7,12 @@
 # reliance on shell profiles. Safe to re-run: unchanged prices dedupe in
 # each archive. Continuation-page manifests resume across runs where
 # supported; the Warehouse walker starts fresh each run (a completed
-# offset manifest must not silently stall the lane) and every lane fails
-# its health line when a store collects fewer than its minimum expected
-# products.
+# offset manifest must not silently stall the lane). The min-products
+# floor is per-lane (#275): woolworths and warehouse enforce it every
+# night; the Foodstuffs pair binds it only on discovery nights and judges
+# other nights per-node (any page failure, error, or a seeded night with
+# zero unique products fails); FreshChoice waives it on a pure skip night
+# (skippedDiscovery > 0 && seededDiscovery === 0).
 #
 # Lanes run in PARALLEL across distinct retailer hosts (BREADTH-9): each
 # lane writes its own archive under its own lock and paces its own host,

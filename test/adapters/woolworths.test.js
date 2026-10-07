@@ -38,6 +38,35 @@ describe("toWoolworthsObservation", () => {
     assert.equal(result.store.retailer, "woolworths");
     assert.equal(result.store.id, "woolworths:1234");
     assert.equal(result.product.id, "woolworths:5251234");
+    assert.deepEqual(result.price.comparative, {
+      cents: 225,
+      measure: "100ml",
+      display: "$2.25 / 100ml",
+    });
+  });
+
+  it("omits the comparative when cupPrice is 0 — the retailer's no-unit-price signal (#267)", () => {
+    const product = {
+      name: "Anchor Blue Milk 2L",
+      barcode: "94171006",
+      sku: "5251234",
+      price: { originalPrice: 5.49 },
+      size: { cupPrice: 0, cupMeasure: null, volumeSize: "2L" },
+    };
+    const result = toWoolworthsObservation(product, fulfilment);
+    assert.equal(result.price.comparative, undefined);
+  });
+
+  it("omits the comparative when cupMeasure is null despite a finite cupPrice (#267)", () => {
+    const product = {
+      name: "Anchor Blue Milk 2L",
+      barcode: "94171006",
+      sku: "5251234",
+      price: { originalPrice: 5.49 },
+      size: { cupPrice: 2.25, cupMeasure: null, volumeSize: "2L" },
+    };
+    const result = toWoolworthsObservation(product, fulfilment);
+    assert.equal(result.price.comparative, undefined);
   });
 
   it("extracts a club price observation", () => {

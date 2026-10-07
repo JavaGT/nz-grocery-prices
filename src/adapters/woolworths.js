@@ -88,6 +88,14 @@ export function toWoolworthsObservation(product, fulfilment, options = {}) {
   // "departments.map is not a function" crash.
   const departments = Array.isArray(product.departments) ? product.departments : [];
   const categories = departments.map((department) => department.name).filter(Boolean);
+  // The retailer signals "no unit price" as cupPrice 0 (Number.isFinite(0)
+  // is true) or a null measure; archiving either writes the "$0.00 / null"
+  // garbage the serve path then has to scrub (#267). No comparative is
+  // written at all in that case — the source is the right place.
+  const cupPrice = product.size?.cupPrice;
+  const cupMeasure = product.size?.cupMeasure;
+  const hasComparative =
+    Number.isFinite(cupPrice) && cupPrice > 0 && typeof cupMeasure === "string" && cupMeasure.length > 0;
 
   return {
     product: {
@@ -112,12 +120,12 @@ export function toWoolworthsObservation(product, fulfilment, options = {}) {
         : isSpecial
           ? { promoCents: currentCents }
           : {}),
-      ...(Number.isFinite(product.size?.cupPrice)
+      ...(hasComparative
         ? {
             comparative: {
-              cents: cents(product.size.cupPrice),
+              cents: cents(cupPrice),
               measure: product.size.cupMeasure,
-              display: `$${product.size.cupPrice.toFixed(2)} / ${product.size.cupMeasure}`,
+              display: `$${cupPrice.toFixed(2)} / ${product.size.cupMeasure}`,
             },
           }
         : {}),

@@ -226,9 +226,12 @@ layer, and do not mistake "the app shows zero deals" for "the app has no data".
 
 - **Unit price is Woolworths-only.** `comparative.measure` is populated for
   42,599 Woolworths offers and **0** FreshChoice / New World / Warehouse
-  offers. **6,160 `comparative.display` values are garbage** (`"$0.00 / null"`).
-  Never sort on unit price without dropping the garbage and pinning the
-  unrankable rows below.
+  offers. **6,160 `comparative.display` values are garbage** (`"$0.00 / null"`)
+  in archives collected before 2026-10-08 — the adapter stopped writing a
+  comparative on the `cupPrice 0`/null-measure no-unit-price signal that
+  day (#267), but historical rows keep the garbage, so the serve-side
+  drop-and-pin discipline stays. Never sort on unit price without dropping
+  the garbage and pinning the unrankable rows below.
 - **Tech has no unit prices at all** and no `measure`. A mixed list
   (bread, drill, shampoo) has incomparable units; unit price is a column and an
   explicit sort key, never the hero figure.

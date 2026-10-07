@@ -88,7 +88,27 @@ export async function runCollect(ctx, importMeta) {
   }
   if (maxObservations !== undefined) observations = observations.slice(0, maxObservations);
 
-  const valid = observations.map((observation) => parseObservation(observation));
+  // parseObservation throws per record; one bad record must cost its own
+  // rejection, not the whole run (#276). Itemized reasons are capped so a
+  // wholesale schema drift cannot flood the nightly error log.
+  const MAX_ITEMIZED_REJECTIONS = 10;
+  const valid = [];
+  let rejected = 0;
+  for (const observation of observations) {
+    try {
+      valid.push(parseObservation(observation));
+    } catch (error) {
+      rejected += 1;
+      if (rejected <= MAX_ITEMIZED_REJECTIONS) {
+        console.error(`${slug}: rejected invalid observation: ${error.message}`);
+      }
+    }
+  }
+  if (rejected > MAX_ITEMIZED_REJECTIONS) {
+    console.error(
+      `${slug}: ${rejected - MAX_ITEMIZED_REJECTIONS} more invalid observations not itemized`,
+    );
+  }
   if (!args.stdout) {
     assertNotLiveArchive(args.out);
     if (args.force) {
@@ -106,9 +126,7 @@ export async function runCollect(ctx, importMeta) {
       // append a stray blank line to an append-mode archive fragment (#224).
       await appendFile(args.out, `${valid.map((o) => JSON.stringify(o)).join("\n")}\n`, "utf8");
     }
-    console.log(
-      `${slug}: wrote ${valid.length} observations (${observations.length - valid.length} rejected) to ${args.out}`,
-    );
+    console.log(`${slug}: wrote ${valid.length} observations (${rejected} rejected) to ${args.out}`);
   } else {
     for (const observation of valid) console.log(JSON.stringify(observation));
   }

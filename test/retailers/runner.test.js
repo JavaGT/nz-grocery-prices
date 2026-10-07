@@ -73,6 +73,30 @@ test("runCollect writes validated observations to an explicit --out path", async
   }
 });
 
+test("runCollect rejects schema-invalid records and keeps the valid remainder (#276)", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "runner-bad-"));
+  const out = join(dir, "observations.jsonl");
+  const bad = observation(99);
+  bad.price = { currency: "NZD" };
+  const ctx = {
+    RETAILER: { slug: "fake" },
+    createClient: () => ({
+      collectProducts: async () => [observation(1), bad, observation(2)],
+    }),
+  };
+  try {
+    const valid = await withArgv(["--out", out, "--force"], () => runCollect(ctx, {}));
+    assert.equal(valid.length, 2);
+    assert.equal(process.exitCode, undefined);
+    const lines = (await readFile(out, "utf8")).trim().split("\n");
+    assert.equal(lines.length, 2);
+    assert.equal(JSON.parse(lines[0]).product.id, "fake:1");
+    assert.equal(JSON.parse(lines[1]).product.id, "fake:2");
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
 test("runCollect refuses to write the live archive (assertNotLiveArchive)", async () => {
   const dir = await mkdtemp(join(tmpdir(), "runner-live-"));
   const live = join(dir, "prices.jsonl");

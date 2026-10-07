@@ -93,9 +93,9 @@ export function toWoolworthsObservation(product, fulfilment, options = {}) {
   // garbage the serve path then has to scrub (#267). No comparative is
   // written at all in that case — the source is the right place.
   const cupPrice = product.size?.cupPrice;
-  const cupMeasure = product.size?.cupMeasure;
-  const hasComparative =
-    Number.isFinite(cupPrice) && cupPrice > 0 && typeof cupMeasure === "string" && cupMeasure.length > 0;
+  const cupMeasure =
+    typeof product.size?.cupMeasure === "string" ? product.size.cupMeasure.trim() : "";
+  const hasComparative = Number.isFinite(cupPrice) && cupPrice > 0 && cupMeasure.length > 0;
 
   return {
     product: {
@@ -124,8 +124,8 @@ export function toWoolworthsObservation(product, fulfilment, options = {}) {
         ? {
             comparative: {
               cents: cents(cupPrice),
-              measure: product.size.cupMeasure,
-              display: `$${cupPrice.toFixed(2)} / ${product.size.cupMeasure}`,
+              measure: cupMeasure,
+              display: `$${cupPrice.toFixed(2)} / ${cupMeasure}`,
             },
           }
         : {}),

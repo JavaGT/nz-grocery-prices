@@ -3,9 +3,10 @@ import { normalizeGTIN, tokenizeName, normalizeBrand } from './normalize.js';
 import { computeFuzzyScore, DEFAULT_FUZZY_THRESHOLD } from './fuzz.js';
 
 // '1.1.0' (#225): normalizeGTIN admits only the four GS1 retail lengths
-// (8/12/13/14); pairs confirmed by 9/10/11-digit codes under '1.0.0'
-// semantics are invalidated by the version change and re-derive as
-// candidates.
+// (8/12/13/14), so 9/10/11-digit codes can no longer produce an auto_gtin
+// pair at all. A stale '1.0.0'-confirmed row for such a code would persist
+// (the orchestrator never downgrades a confirmed row); moot today because
+// app.db.product_match_pairs is empty.
 export const MATCHING_ALGORITHM_VERSION = '1.1.0';
 export const FUZZY_BRAND_GROUP_MAX_SIZE = 20;
 export const FUZZY_BATCH_CAP = 1000;

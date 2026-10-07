@@ -151,10 +151,12 @@ sudo -l               -> (ALL) NOPASSWD: ALL
 launchctl managername -> Background
 ```
 
-`/Users/server/Code/prices/collector.env` exists, is empty, and has mode 600. It
-may later contain `KEY=value` settings such as `WOOLWORTHS_COOKIE`,
-`FRESHCHOICE_ORIGIN`, and `FRESHCHOICE_STORE_NAME`. Never commit it or put secret
-values in the plist.
+No `collector.env` exists on this host: the historical
+`/Users/server/Code/prices` path is gone (see "Collection scheduling" below)
+and none was recreated in this repo. If a cookie or origin override is ever
+needed (`WOOLWORTHS_COOKIE`, `FRESHCHOICE_ORIGIN`, `FRESHCHOICE_STORE_NAME`),
+create the file outside git and pass it via env — never commit it and never
+put secret values in the plist or logs.
 
 ## Multi-store collection (2026-07-17)
 

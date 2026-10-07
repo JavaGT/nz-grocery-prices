@@ -93,18 +93,16 @@ fails fast with the rejection message instead of a red-herring test run.
   `ERR_MODULE_NOT_FOUND` for `node:sqlite`. Use Node 26.3.1+.
 - **Foreign WIP in the worktree changes what the suite runs.** `npm test` and
   targeted globs compile whatever is on disk, including another agent's
-  uncommitted files. Check `git status --porcelain` first; while the
-  `retailers/_lib` + `test/retailers` WIP lane is dirty (uncommitted since
-  2026-09-17), a full `npm test` executes that lane's uncommitted tests —
-  run `npm run check` + the targeted globs for YOUR files and note the
-  full-suite skip instead, and treat a failing `test/retailers/*` WIP test
-  in a glob run as the lane's, not yours (09-17 and 09-19 runs hit it; the
-  09-20 → 09-24 waves skipped the full suite for exactly this reason).
-  Update 2026-10-05: the jsonld-superliquor half landed (6f2ecb1) and the
-  full suite ran green (1239/0 on 2026-10-04); only the estar/magento pair
-  plus their two test files remain uncommitted-but-green — run `npm test`
-  again and route around only those four paths; trim this bullet fully
-  when they land.
+  uncommitted files. Check `git status --porcelain` fresh each wave — the
+  dirty set changes minute-to-minute when another seat is live (2026-10-08:
+  the #255 WIP pair `src/server/server.js` + `test/server/server-disconnect.test.js`
+  was dirty at 10:44 NZDT and had landed by 11:04, mid-wave). Run
+  `npm run check` + the targeted globs for YOUR files, and treat a failure
+  inside a foreign dirty file as the other wave's, not yours. (Trimmed
+  2026-10-08: the 2026-09-17 `retailers/_lib` + `test/retailers` WIP lane
+  fully landed via 6f2ecb1 + 03777f0; the full suite no longer routes
+  around it. Do not re-derive the stale lane list — the fresh
+  `git status --porcelain` is the only truth.)
 - **Dead tables vs materialized tables.** `deal_signals` is NOT dead: the
   rebuild populates it via `src/sqlite/deal-materialization.js` (owner-approved
   2026-09-06, see DECISIONLOG), `/api/deals` serves those rows, and its parity

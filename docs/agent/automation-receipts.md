@@ -38,6 +38,17 @@ exact enums (`failure_class:"none"`, never null), UTC ISO timestamps. When a
 scheduler-mandated prompt requires a fenced block in the final message, the
 receipt FILE still carries the un-fenced line as its first line.
 
+A checkpointed receipt (`time_box:"checkpointed-at-cutoff"`) may leave
+`finished_at:"pending"` while the wave is still running, but the same run
+must finalize its own file before it ends: real `finished_at`, final
+`status`, and a `next_action` naming ticket numbers or dated checkpoints —
+never a bare status line (found 2026-10-08: the 2026-10-07 receipt was left
+`finished_at:"pending"` with next_action "in progress — playbooks
+dispatching" while its wave filed #274–#281 twenty minutes later, so its
+own ticket-naming rule was structurally unreachable). Timestamps are ISO
+instants; `Z` and an explicit `+13:00` offset are both acceptable — pick
+one form per receipt.
+
 JSON fields:
 
 | Field | Meaning |
@@ -48,7 +59,7 @@ JSON fields:
 | `status` | `success` / `meaningful-progression` / `honest-stop` — the convergence labels ARE the schema values |
 | `failure_class` | `none` / `dispatch-failure` / `provider-failure` / `timeout` / `cancelled` / `incomplete-after-recovery` |
 | `time_box` | `completed-within-budget` / `checkpointed-at-cutoff` / `overrun-with-reason` |
-| `started_at` / `finished_at` | UTC ISO timestamps |
+| `started_at` / `finished_at` | ISO-8601 instants (`Z` or explicit offset; one form per receipt) |
 | `next_action` | concrete follow-up, naming ticket numbers/dates |
 | `evidence` | array of `{path, kind}` — paths must exist on disk (kind: `check` or `artifact`) |
 
@@ -129,7 +140,13 @@ prefer the injected values and note that in the receipt.
   to the OpenCode Go profile as primary; the card
   `~/.config/opencode/model-routing/deepseek-v4.1-flash.md` owns the exact
   `--agent`/`--model` pair and the `opencode run --auto` dispatch shape
-  (`opencode`, not legacy `opencode2`). OpenRouter seats remain
+  (`opencode`, not legacy `opencode2` — re-confirmed 2026-10-08: `opencode2`
+  does not exist on this host; `opencode` is `/opt/homebrew/bin/opencode`).
+  A stale inline/scheduler dispatch table or a dead legacy binary never
+  justifies deferring reviews outright — read this card + the standing
+  substitute authorization below and dispatch through `opencode run --auto`;
+  classify dead-route discovery as `dispatch-failure` without spending a
+  dispatch on it. OpenRouter seats remain
   credit-probationed; first OpenCode Go dispatches were the three hostile
   rounds of 2026-09-29. Standing owner authorization 2026-10-04 (recorded
   in the 2026-10-04 interactive-ticket-wave receipt, verified in use the

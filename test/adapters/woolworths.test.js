@@ -81,6 +81,18 @@ describe("toWoolworthsObservation", () => {
     assert.equal(result.price.comparative, undefined);
   });
 
+  it("omits the comparative when cupPrice is 0 even with a real measure (#267 rung-3 pin)", () => {
+    const product = {
+      name: "Anchor Blue Milk 2L",
+      barcode: "94171006",
+      sku: "5251234",
+      price: { originalPrice: 5.49 },
+      size: { cupPrice: 0, cupMeasure: "100ml", volumeSize: "2L" },
+    };
+    const result = toWoolworthsObservation(product, fulfilment);
+    assert.equal(result.price.comparative, undefined);
+  });
+
   it("extracts a club price observation", () => {
     const product = {
       name: "Anchor Blue Milk 2L",

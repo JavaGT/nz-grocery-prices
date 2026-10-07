@@ -821,6 +821,8 @@ describe('special listing snapshots', () => {
       const midWindow = r.query({ to: '2026-07-16T00:00:00.000Z' });
       assert.equal(midWindow.length, 1);
       assert.equal(midWindow[0].isOnSpecial, true, 'removal lands after `to`; replay must stop at the bound');
+      const atRemoval = r.query({ to: '2026-07-20T12:00:00.000Z' });
+      assert.equal(atRemoval[0].isOnSpecial, false, 'a snapshot exactly at `to` is included in the replay (<=)');
       const fullWindow = r.query();
       assert.equal(fullWindow.length, 1);
       assert.equal(fullWindow[0].isOnSpecial, false, 'unbounded query still replays the removal');

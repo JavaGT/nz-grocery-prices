@@ -183,14 +183,20 @@ wait "$warehouse_lane" || overall=1
 wait "$woolworths_lane" || overall=1
 
 # banner_healthy <retailer>: 0 when the retailer's LAST health line for this
-# run (same LOG_STAMP) is exit=0 with healthy:true. summary_line always
-# emits healthy as the first key, so the prefix match is reliable.
+# run (same LOG_STAMP) is exit=0 with healthy:true. The two tokens are
+# matched independently (#261): summary_line's key order is a reducer
+# implementation detail, not a contract the gate may lean on — the test
+# fake deliberately emits healthy last.
 banner_healthy() {
   last="$(grep "^${LOG_STAMP} $1 " "$HEALTH_LOG" 2>/dev/null | tail -1)"
   case "$last" in
-    *" exit=0 "*'{"healthy":true'*) return 0 ;;
-    *) return 1 ;;
+    *" exit=0 "*)
+      case "$last" in
+        *'"healthy":true'*) return 0 ;;
+      esac
+      ;;
   esac
+  return 1
 }
 
 # Catch-up retry for bootstrap-aborted Foodstuffs banners (BREADTH-17/#33).

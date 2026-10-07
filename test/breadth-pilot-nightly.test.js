@@ -28,9 +28,13 @@ if (argv[0] === "-e") {
   process.stdin.on("end", () => {
     const start = raw.indexOf("{");
     try {
-      console.log(JSON.stringify(JSON.parse(raw.slice(start))));
+      // (#261) healthy deliberately NOT first: summary key order must not
+      // be load-bearing for banner_healthy, so the fake emits the opposite
+      // of the real reducer's order.
+      const { healthy, ...rest } = JSON.parse(raw.slice(start));
+      console.log(JSON.stringify({ ...rest, healthy }));
     } catch {
-      console.log(JSON.stringify({ healthy: false, error: "no summary" }));
+      console.log(JSON.stringify({ error: "no summary", healthy: false }));
     }
   });
 } else if ((argv[0] ?? "").endsWith("publish-breadth-projection.js")) {

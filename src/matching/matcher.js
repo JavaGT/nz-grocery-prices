@@ -2,7 +2,11 @@ import { createHash } from 'node:crypto';
 import { normalizeGTIN, tokenizeName, normalizeBrand } from './normalize.js';
 import { computeFuzzyScore, DEFAULT_FUZZY_THRESHOLD } from './fuzz.js';
 
-export const MATCHING_ALGORITHM_VERSION = '1.0.0';
+// '1.1.0' (#225): normalizeGTIN admits only the four GS1 retail lengths
+// (8/12/13/14); pairs confirmed by 9/10/11-digit codes under '1.0.0'
+// semantics are invalidated by the version change and re-derive as
+// candidates.
+export const MATCHING_ALGORITHM_VERSION = '1.1.0';
 export const FUZZY_BRAND_GROUP_MAX_SIZE = 20;
 export const FUZZY_BATCH_CAP = 1000;
 

@@ -50,6 +50,18 @@ describe('normalizeGTIN', () => {
     assert.equal(normalizeGTIN('73513537'), '00000073513537');
   });
 
+  it('rejects 9-digit codes even with a valid mod-10 check digit (#225)', () => {
+    assert.equal(normalizeGTIN('365594893'), null);
+  });
+
+  it('rejects 10-digit codes even with a valid mod-10 check digit (#225)', () => {
+    assert.equal(normalizeGTIN('0675578644'), null);
+  });
+
+  it('rejects 11-digit codes even with a valid mod-10 check digit (#225)', () => {
+    assert.equal(normalizeGTIN('63147486007'), null);
+  });
+
   it('rejects a bad GS1 mod-10 check digit (13-digit)', () => {
     assert.equal(normalizeGTIN('4006381333930'), null);
   });

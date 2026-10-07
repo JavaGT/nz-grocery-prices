@@ -198,6 +198,14 @@ export class Server {
     return this.#startedAt;
   }
 
+  // A request stream that dies mid-flight (client destroyed the socket,
+  // connection reset) rejects #parseBody with the raw socket error; the
+  // client cannot receive anything afterward (#255). StatusError codes never
+  // collide with these transport codes.
+  #clientAborted(req, err) {
+    return req.destroyed || err?.code === 'ECONNRESET' || err?.code === 'EPIPE';
+  }
+
   #projMeta() {
     const db = this.#liveProjDb();
     if (!db) return { exists: false };
@@ -364,6 +372,14 @@ export class Server {
         this.#finalizeResponse(res, 200, requestId, cookieHeaderSet, freshness);
       }
     } catch (err) {
+      if (this.#clientAborted(req, err)) {
+        // Routine client cancel mid-body (#255): the socket is gone, so a
+        // response — the 500 included — has nowhere to go, and the raw
+        // socket error is not a server fault. One honest info line, no log
+        // noise, no write at a dead socket.
+        this.#log.info(`${req.method} ${req.url} CLIENT_DISCONNECTED ${this.#clock() - startTime}ms`);
+        return;
+      }
       if (err instanceof StatusError) {
         const errBody = {
           error: { code: err.code, message: err.message }
